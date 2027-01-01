@@ -29,6 +29,8 @@ class DecodedVideo:
     frames: list[bytes] = field(repr=False)  # JPEG 编码的帧：30 秒视频解码后常驻内存约 70 MB，
                                              # 而不是原始像素的 1.4 GB（Cloud Run 实例只有 2 GiB）
     cuts: list[int] = field(default_factory=list)  # 新镜头开始的帧号
+    # 每个分析帧在原视频里的时间（秒，第一帧为 0）。网页回放原视频时靠它把骨架对到画面上
+    times: list[float] = field(default_factory=list)
 
     @property
     def n(self) -> int:
@@ -59,6 +61,7 @@ def decode(path: str) -> DecodedVideo:
 
     frames: list[bytes] = []
     thumbs: list[np.ndarray] = []
+    stamps: list[float] = []
     i = 0
     truncated = False
     scale = None
@@ -81,6 +84,7 @@ def decode(path: str) -> DecodedVideo:
             if ok_enc:
                 frames.append(buf.tobytes())
                 thumbs.append(_thumb(frame))
+                stamps.append(cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0)
         i += 1
     cap.release()
 
@@ -93,8 +97,18 @@ def decode(path: str) -> DecodedVideo:
     return DecodedVideo(
         fps=fps, width=w, height=h, source_fps=src_fps,
         source_duration=i / src_fps, truncated=truncated,
-        frames=frames, cuts=_find_cuts(thumbs),
+        frames=frames, cuts=_find_cuts(thumbs), times=_clean_times(stamps, fps),
     )
+
+
+def _clean_times(stamps: list[float], fps: float) -> list[float]:
+    """用容器里的真实时间戳（可变帧率的手机视频也准）；时间戳缺失或乱序时退回 帧号/帧率。"""
+    n = len(stamps)
+    t = np.array(stamps, dtype=float)
+    if n and np.isfinite(t).all() and (n < 2 or np.all(np.diff(t) > 0)):
+        t = t - t[0]
+        return [round(float(x), 4) for x in t]
+    return [round(i / fps, 4) for i in range(n)]
 
 
 def _thumb(frame: np.ndarray) -> np.ndarray:

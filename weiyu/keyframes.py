@@ -1,5 +1,6 @@
 """关键帧：每拍引拍/击球/随挥三张，围绕人物裁切成竖图。
 
+报告默认用动作片段回放（见 clips.py）；浏览器放不了用户的视频格式时，网页退回显示这三张关键帧。
 图片本身不画任何东西；骨架和中文标注以坐标形式返回，由网页用 SVG 叠加，
 这样服务端不需要中文字体，放大查看时线条也清晰。
 """
@@ -19,7 +20,11 @@ OUT_W, OUT_H = 360, 480  # 3:4 竖图
 JPEG_QUALITY = 82
 
 
-def _crop_box(body: Body, frames: list[int]) -> tuple[int, int, int, int]:
+def crop_box(body: Body, frames: list[int], robust: bool = False) -> tuple[int, int, int, int]:
+    """围绕这些帧里的人物取一个 3:4 的裁切框（像素，半开区间），尽量不超出画面。
+
+    robust=True 时用 2%–98% 分位代替最小/最大值，避免个别帧被模型猜错的关节把框撑大。
+    """
     pts = []
     for t in frames:
         p = body.track.xy[t, P.DRAWN_POINTS]
@@ -28,8 +33,12 @@ def _crop_box(body: Body, frames: list[int]) -> tuple[int, int, int, int]:
     W, H = body.width, body.height
     if len(pts) == 0:
         return 0, 0, W, H
-    x0, y0 = pts.min(axis=0)
-    x1, y1 = pts.max(axis=0)
+    if robust and len(pts) >= 20:
+        x0, y0 = np.percentile(pts, 2, axis=0)
+        x1, y1 = np.percentile(pts, 98, axis=0)
+    else:
+        x0, y0 = pts.min(axis=0)
+        x1, y1 = pts.max(axis=0)
     torso = np.nanmedian(body.torso[frames]) if np.isfinite(body.torso[frames]).any() else (y1 - y0) / 3
     # 上方多留出球拍的位置，四周留边
     x0 -= 0.5 * torso; x1 += 0.5 * torso
@@ -59,7 +68,17 @@ def _crop_box(body: Body, frames: list[int]) -> tuple[int, int, int, int]:
     return int(round(x0)), int(round(y0)), int(round(x1)), int(round(y1))
 
 
-def _encode(img: np.ndarray) -> str:
+def crop_image(img: np.ndarray, box: tuple[int, int, int, int], W: int, H: int) -> np.ndarray:
+    """按裁切框取图并缩放到 OUT_W×OUT_H；框超出画面的部分补黑。"""
+    x0, y0, x1, y1 = box
+    canvas = np.zeros((y1 - y0, x1 - x0, 3), dtype=np.uint8)
+    ax0, ay0 = max(0, x0), max(0, y0)
+    ax1, ay1 = min(W, x1), min(H, y1)
+    canvas[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] = img[ay0:ay1, ax0:ax1]
+    return cv2.resize(canvas, (OUT_W, OUT_H), interpolation=cv2.INTER_AREA)
+
+
+def encode_jpeg(img: np.ndarray) -> str:
     ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
     return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode("ascii")
 
@@ -73,17 +92,11 @@ def build(body: Body, video, hit: Hit, technique: str,
     phases = [("引拍", hit.backswing, [(back_joint, "引拍")]),
               ("击球", hit.contact, [(hit.side.wrist, "击球点")] + contact_labels),
               ("随挥", hit.follow, [(hit.side.wrist, "随挥")])]
-    x0, y0, x1, y1 = _crop_box(body, [t for _, t, _ in phases])
+    x0, y0, x1, y1 = crop_box(body, [t for _, t, _ in phases])
     sx, sy = OUT_W / max(1, x1 - x0), OUT_H / max(1, y1 - y0)
     out = []
     for name, t, labels in phases:
-        img = video.frame(t)
-        # 先放进 cw×ch 的黑底画布（裁切框可能超出画面），再缩放
-        canvas = np.zeros((y1 - y0, x1 - x0, 3), dtype=np.uint8)
-        ax0, ay0 = max(0, x0), max(0, y0)
-        ax1, ay1 = min(body.width, x1), min(body.height, y1)
-        canvas[ay0 - y0:ay1 - y0, ax0 - x0:ax1 - x0] = img[ay0:ay1, ax0:ax1]
-        small = cv2.resize(canvas, (OUT_W, OUT_H), interpolation=cv2.INTER_AREA)
+        small = crop_image(video.frame(t), (x0, y0, x1, y1), body.width, body.height)
 
         def tr(j):
             p = body.track.xy[t, j]
@@ -96,8 +109,8 @@ def build(body: Body, video, hit: Hit, technique: str,
         side_js = {hit.side.shoulder, hit.side.elbow, hit.side.wrist}
         out.append({
             "phase": name,
-            "time": round(t / body.fps, 2),
-            "image": _encode(small),
+            "time": round(video.times[t], 2),
+            "image": encode_jpeg(small),
             "width": OUT_W, "height": OUT_H,
             "points": points,
             "lines": lines,

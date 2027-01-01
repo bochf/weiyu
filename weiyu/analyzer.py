@@ -8,7 +8,7 @@ from collections import Counter
 
 import numpy as np
 
-from . import keyframes, pose
+from . import clips, keyframes, pose
 from .body import SIDES, Body
 from .errors import AnalysisError
 from .metrics import Metric, compute
@@ -84,11 +84,12 @@ def analyze(path: str, technique: str, hand: str) -> dict:
         labels = _contact_labels(technique, hit, metrics)
         hit_reports.append({
             "index": k,
-            "time": round(hit.contact / video.fps, 2),
+            "time": round(video.times[hit.contact], 2),
             "score": score,
             "metrics": [m.to_dict() for m in metrics],
             "skipped": skipped,
-            "keyframes": keyframes.build(body, video, hit, technique, labels),
+            "clip": clips.build(body, video, hit, labels),
+            "keyframes": keyframes.build(body, video, hit, technique, labels),  # 浏览器放不了原视频时的备用
         })
 
     overall = int(round(np.mean([h["score"] for h in hit_reports])))

@@ -76,3 +76,35 @@ def test_wrong_hand_falls_back_with_note():
     assert r["hand_used"] == "right"
     assert r["hit_count"] == 2
     assert any("右手" in n for n in r["notes"])
+
+
+@pytest.mark.parametrize("tech", list(CASES))
+def test_replay_clip(reports, tech):
+    """每拍的回放片段：包含引拍到随挥、时间有序、关键点已归一化、裁切框在画面内。"""
+    for h in reports[tech]["hits"]:
+        c = h["clip"]
+        phase_t = [p["t"] for p in c["phases"]]
+        assert [p["phase"] for p in c["phases"]] == ["引拍", "击球", "随挥"]
+        assert c["start"] <= phase_t[0] <= phase_t[1] <= phase_t[2] <= c["end"]
+        assert abs(c["contact"] - h["time"]) < 0.01
+        times = [f[0] for f in c["frames"]]
+        assert times == sorted(times) and len(times) >= 10
+        assert times[0] == c["start"]
+        assert len(c["trail"]) == len(c["frames"])
+        for _, pts in c["frames"]:
+            assert len(pts) == 13
+            for p in pts:
+                if p is not None:
+                    assert -0.5 <= p[0] <= 1.5 and -0.5 <= p[1] <= 1.5
+        x, y, w, hgt = c["crop"]
+        assert 0 <= x and 0 <= y and x + w <= 1.001 and y + hgt <= 1.001
+        assert abs(c["aspect"] - 0.75) < 0.02
+        assert c["poster"].startswith("data:image/jpeg;base64,")
+        assert any(l["text"] == "击球点" for l in c["labels"])
+
+
+def test_clip_does_not_cross_the_splice(reports):
+    """高远球测试视频在 3.0 秒处拼接：第一拍的片段必须在切换前结束，第二拍在切换后开始。"""
+    first, second = reports["clear"]["hits"]
+    assert first["clip"]["end"] <= 3.0
+    assert second["clip"]["start"] >= 3.0

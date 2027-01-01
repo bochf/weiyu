@@ -244,6 +244,7 @@
   $("#change").addEventListener("click", resetToSetup);
 
   function resetToSetup() {
+    pauseReplays();
     show("#failure", false);
     show("#report", false);
     show("#busy", false);
@@ -272,27 +273,9 @@
       `<line class="bone${hot.has(a) && hot.has(b) ? " hot" : ""}" x1="${P[a][0]}" y1="${P[a][1]}" x2="${P[b][0]}" y2="${P[b][1]}"/>`).join("");
     const joints = Object.entries(P).filter(([, p]) => p).map(([j, p]) =>
       `<circle class="joint${hot.has(j) ? " hot" : ""}" cx="${p[0]}" cy="${p[1]}" r="${j === "0" ? 3.2 : 4}"/>`).join("");
-    // 标注位置（百分比）。阶段标注在点上方、角度标注在关节下方；
-    // 按标注实际占的区域（高约 6%）检查重叠，重叠就往下挪一行
-    const H = 6.5;
-    const boxes = [];
-    const tags = kf.labels.map((l) => {
-      const below = l.place === "below";
-      const x = Math.min(84, Math.max(16, (l.at[0] / kf.width) * 100));
-      let y = (l.at[1] / kf.height) * 100;
-      let top = below ? y + 2 : y - H - 1.5;            // 标注框的上沿
-      top = Math.min(100 - H - 1, Math.max(1, top));
-      let moved = true;
-      while (moved) {
-        moved = false;
-        for (const b of boxes) {
-          if (Math.abs(b.x - x) < 30 && Math.abs(b.top - top) < H) { top = b.top + H + 0.5; moved = true; }
-        }
-      }
-      top = Math.min(100 - H - 1, top);
-      boxes.push({ x, top });
-      return `<span class="kf-tag" style="left:${x}%;top:${top}%">${esc(l.text)}</span>`;
-    }).join("");
+    const tags = window.WeiyuPlayer.layoutTags(kf.labels.map((l) => ({
+      text: l.text, x: (l.at[0] / kf.width) * 100, y: (l.at[1] / kf.height) * 100, place: l.place,
+    }))).map((l) => `<span class="kf-tag" style="left:${l.x}%;top:${l.top}%">${esc(l.text)}</span>`).join("");
     return `
       <figure class="kf">
         <button type="button" aria-label="放大查看${esc(kf.phase)}帧">
@@ -327,14 +310,48 @@
           <h2>第 ${h.index} 拍<span class="t">${h.time} 秒</span></h2>
           <div class="hit-score" style="color:${levelColor[levelOf(h.score)]}">${h.score}<small> 分</small></div>
         </div>
+        <div class="replay" data-hit="${h.index}">${state.objectUrl && h.clip ? "" : framesHtml(h)}</div>
         <ul class="metrics">${metrics}</ul>
         ${skipped}
-        <div class="frames">${h.keyframes.map(keyframe).join("")}</div>
-        <p class="frames-hint">点图片放大，可以看到角度标注</p>
       </article>`;
   }
 
+  function framesHtml(h, note) {
+    return `
+      ${note ? `<p class="replay-note">${esc(note)}</p>` : ""}
+      <div class="frames">${h.keyframes.map(keyframe).join("")}</div>
+      <p class="frames-hint">点图片放大，可以看到角度标注</p>`;
+  }
+
+  // 每一拍挂一个片段播放器（回放手机上的原视频）；放不了就换成关键帧
+  function mountReplays(r) {
+    if (!state.objectUrl) return;
+    r.hits.forEach((h) => {
+      const el = document.querySelector(`#report .replay[data-hit="${h.index}"]`);
+      if (!el || !h.clip) return;
+      el.classList.add("clip");
+      const hint = document.createElement("p");
+      hint.className = "frames-hint";
+      hint.textContent = "默认 0.5 倍慢放；点“击球”停在击球瞬间，可以看到角度标注";
+      window.WeiyuPlayer.mount(el, h.clip, state.objectUrl, {
+        onPlay: (v) => {
+          document.querySelectorAll("#report video").forEach((o) => { if (o !== v) o.pause(); });
+        },
+        onFail: () => {
+          el.classList.remove("clip");
+          el.innerHTML = framesHtml(h, "这个浏览器放不了这段视频的格式，改为显示关键帧。");
+        },
+      });
+      if (el.classList.contains("clip")) el.appendChild(hint);
+    });
+  }
+
+  function pauseReplays() {
+    document.querySelectorAll("#report video").forEach((v) => v.pause());
+  }
+
   function renderReport(r) {
+    pauseReplays();
     const notes = r.notes.length ? `<div class="notes">${r.notes.map((n) => `<p>${esc(n)}</p>`).join("")}</div>` : "";
     const advice = r.advice.map((a) => `
       <li>
@@ -382,6 +399,7 @@
 
       <button class="btn btn-primary btn-block again" type="button" data-again>再分析一段</button>`;
     show("#report", true);
+    mountReplays(r);
     window.scrollTo({ top: 0, behavior: "smooth" });
 
     requestAnimationFrame(() => requestAnimationFrame(() => {
