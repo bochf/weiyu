@@ -1,7 +1,9 @@
 """击球检出。
 
 思路：先按技术找“形状对”的候选时刻，再用挥拍速度、随挥/上送幅度和姿态质量把
-引拍、随挥、举拍指向、近镜头乱动等非击球动作筛掉。阈值都按躯干长度和秒归一化，
+引拍、随挥、举拍指向、近镜头乱动等非击球动作筛掉。近镜头、手臂出画的帧至少会被
+两条互相独立的条件拒绝（躯干比例、前后几帧持拍臂是否贴近画面边缘），不靠单一阈值，
+换一台 CPU、模型输出略有差异时结果也不会翻转。阈值都按躯干长度和秒归一化，
 与拍摄距离、分辨率、帧率无关。
 
 - 头顶击球（高远球、杀球）：手腕高于肩的局部最高点 = 击球瞬间，
@@ -24,6 +26,12 @@ OH_MIN_SPEED = 6.0        # 击球前 0.4 秒内手腕峰值速度下限（躯�
 OH_MIN_DROP = 1.0         # 击球后 1 秒内手腕至少下放 1 个躯干长（随挥）
 OH_PEAK_WIN = 0.25        # 局部最高点的判定窗口（秒，单侧）
 OH_NMS = 0.8              # 两拍最小间隔（秒）
+
+# ---- 两种技术共用的可靠性条件 ----
+FRAME_MARGIN = 0.07       # 击球前后几帧持拍腕、肘离画面边缘至少 7%：球拍还要比手腕高出一截，
+                          # 手腕离边缘更近时球拍已经出画（测试视频里真实击球 ≥ 13%，走近镜头的假动作 ≤ 3%）
+FRAME_HALF = 2            # 头顶击球查击球前后各 2 帧；下手发球只查击球及之后 2 帧
+SV_FRAME_MARGIN = 0.03    # 下手发球的击球点在腰部，离画面边缘 3% 即可
 
 # ---- 下手发球 ----
 SV_MAX_ABOVE_HIP = 0.35   # 最低点手腕不能高于髋线 0.35 个躯干长
@@ -103,7 +111,7 @@ def overhead_candidates(body: Body, side: Side) -> list[Candidate]:
         f["torso_ratio"] = float(body.torso_ratio[t])
         if not body.good[t]:
             out.append(Candidate(t, False, "姿态不可靠", f)); continue
-        if not (body.in_frame(t, w) and body.in_frame(t, side.elbow)):
+        if not body.in_frame_around(t, [w, side.elbow], FRAME_HALF, FRAME_HALF, FRAME_MARGIN):
             out.append(Candidate(t, False, "出画", f)); continue
         if f["lift"] < OH_MIN_LIFT:
             out.append(Candidate(t, False, "手腕不够高", f)); continue
@@ -137,8 +145,6 @@ def serve_candidates(body: Body, side: Side) -> list[Candidate]:
         f["torso_ratio"] = float(body.torso_ratio[t])
         if not body.good[t]:
             out.append(Candidate(t, False, "姿态不可靠", f)); continue
-        if not body.in_frame(t, w):
-            out.append(Candidate(t, False, "出画", f)); continue
         if f["below_hip"] < -SV_MAX_ABOVE_HIP:
             out.append(Candidate(t, False, "最低点不在腰髋附近", f)); continue
         if f["rise"] < SV_MIN_RISE or not f["reach_shoulder"]:
@@ -154,6 +160,10 @@ def serve_candidates(body: Body, side: Side) -> list[Candidate]:
                 contact = k
                 break
         f["lowest"] = t
+        # 出画检查放在击球瞬间及之后 2 帧：发球引拍可以从画面外挥进来（最低点前后手腕常贴着边），
+        # 但击球和上送必须在画面里，否则击球点是模型猜的
+        if not body.in_frame_around(contact, [w], 0, FRAME_HALF, SV_FRAME_MARGIN):
+            out.append(Candidate(contact, False, "出画", f)); continue
         out.append(Candidate(contact, True, "", f))
     return out
 

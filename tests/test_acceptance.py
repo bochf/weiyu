@@ -108,3 +108,30 @@ def test_clip_does_not_cross_the_splice(reports):
     first, second = reports["clear"]["hits"]
     assert first["clip"]["end"] <= 3.0
     assert second["clip"]["start"] >= 3.0
+
+
+def test_smash_closeup_rejected_by_independent_checks():
+    """杀球视频后段球员走近低机位、又举了一次拍，手臂出画。这些候选必须至少被两条互相独立的
+    条件拒绝（躯干比例、前后几帧持拍臂是否贴近画面边缘、随挥下放幅度），不能只靠一个阈值——
+    否则换一台 CPU、模型输出略有差异时就可能多检一拍（曾在 GitHub Actions 上出现）。"""
+    from weiyu.body import SIDES, TORSO_RATIO_RANGE, Body
+    from weiyu.pose import extract
+    from weiyu.strokes import (FRAME_HALF, FRAME_MARGIN, OH_MIN_DROP, OH_MIN_LIFT,
+                               overhead_candidates)
+    from weiyu.video import decode
+    from conftest import VIDEOS
+
+    v = decode(str(VIDEOS / "杀球测试视频.mp4"))
+    body = Body(extract(v), v.fps, v.cuts, v.width, v.height)
+    side = SIDES["right"]
+    risky = [c for c in overhead_candidates(body, side)
+             if not c.ok and c.t / v.fps > 3.5 and c.features["lift"] >= OH_MIN_LIFT]
+    assert risky, "测试前提：后段应当有手腕举过肩的候选"
+    for c in risky:
+        t = c.t
+        failed = [
+            not (TORSO_RATIO_RANGE[0] <= body.torso_ratio[t] <= TORSO_RATIO_RANGE[1]),
+            c.features["drop"] < OH_MIN_DROP,
+            not body.in_frame_around(t, [side.wrist, side.elbow], FRAME_HALF, FRAME_HALF, FRAME_MARGIN),
+        ]
+        assert sum(failed) >= 2, f"第 {t} 帧只被 {sum(failed)} 条条件拒绝"

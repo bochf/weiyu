@@ -141,6 +141,20 @@ class Body:
         return bool(margin * self.width <= x <= (1 - margin) * self.width
                     and margin * self.height <= y <= (1 - margin) * self.height)
 
+    def in_frame_around(self, t: int, joints: list[int], before: int, after: int, margin: float) -> bool:
+        """t 之前 before 帧到之后 after 帧内（同一镜头、已检出的帧），这些关节的原始位置都在画面内。
+        只看单帧容易被边缘附近的抖动骗过：手臂正在出画时，前后一两帧往往已经出画了。"""
+        s, e = self.seg_bounds(t)
+        W, H = self.width, self.height
+        for k in range(max(s, t - before), min(e, t + after + 1)):
+            if not self.track.detected[k]:
+                continue
+            for j in joints:
+                x, y = self.track.xy[k, j]
+                if not (margin * W <= x <= (1 - margin) * W and margin * H <= y <= (1 - margin) * H):
+                    return False
+        return True
+
     def same_segment(self, a: int, b: int) -> bool:
         return 0 <= a < self.n and 0 <= b < self.n and self.seg_id[a] == self.seg_id[b]
 
