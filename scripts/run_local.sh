@@ -20,4 +20,9 @@ IP=$( (hostname -I 2>/dev/null || ipconfig getifaddr en0 2>/dev/null || true) | 
 echo "本机打开：     http://127.0.0.1:${PORT}"
 [ -n "${IP}" ] && echo "手机（同一 Wi-Fi）：http://${IP}:${PORT}"
 echo "手机和电脑连同一个 Wi-Fi 即可访问；防火墙若拦截，请放行这个端口。"
+# 本地默认开启“模拟登录”，不用微信账号也能试登录和训练记录（记录存在 .data/weiyu.db）。
+# 模拟登录在 Cloud Run 上无论怎么设置都不会生效。
+export WEIYU_SECRET="${WEIYU_SECRET:-local-dev-only-secret}"
+export WEIYU_DEV_LOGIN="${WEIYU_DEV_LOGIN:-1}"
+echo "本地模拟登录已开启：点右上角“登录”，输入任意昵称即可。"
 PORT="${PORT}" exec .venv/bin/python -m weiyu.server

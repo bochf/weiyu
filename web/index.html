@@ -24,12 +24,14 @@
     </svg>
     <div class="brand-inner">
       <img class="logo" src="/assets/logo-192.png" width="64" height="64" alt="微羽 Logo">
-      <div>
+      <div class="brand-text">
         <h1>微羽</h1>
         <p>录一段羽毛球挥拍，自动检出每一拍，告诉你哪里还能更好。</p>
       </div>
+      <div id="account" class="account" hidden></div>
     </div>
   </header>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <main id="app">
     <!-- 访问口令（仅在服务端设置了口令时显示） -->
@@ -44,6 +46,12 @@
     </section>
 
     <!-- 选择与上传 -->
+    <!-- 登录回来后，上次没来得及保存的分析结果 -->
+    <section id="pending" class="card save-card" hidden></section>
+
+    <!-- 我的训练记录（#history） -->
+    <section id="history" hidden></section>
+
     <section id="setup">
       <div class="card">
         <h2>练的是哪一拍</h2>
@@ -144,6 +152,7 @@
   </dialog>
 
   <script src="/player.js" defer></script>
+  <script src="/account.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

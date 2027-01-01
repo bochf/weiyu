@@ -8,3 +8,12 @@ class AnalysisError(Exception):
         super().__init__(message)
         self.message = message
         self.status = status
+
+
+class ApiError(Exception):
+    """接口层的错误（参数不对、没登录、限流等），message 原样显示给用户。"""
+
+    def __init__(self, message: str, status: int):
+        super().__init__(message)
+        self.message = message
+        self.status = status

@@ -43,5 +43,39 @@ class Settings:
     upload_dir: Path = Path(os.environ.get("WEIYU_UPLOAD_DIR", "/tmp/weiyu-uploads"))
     static_dir: Path = Path(os.environ.get("WEIYU_STATIC_DIR") or _default_static_dir())
 
+    # ---- 用户与训练记录 ----
+    # 签名密钥：用于登录 Cookie 和“保存记录”凭证。不设置时登录和训练记录功能整体关闭，
+    # 分析功能照常可用。线上放在 Secret Manager 里，一旦设置不要随意更换（换了所有人要重新登录）。
+    secret: str = os.environ.get("WEIYU_SECRET", "")
+    # 网站的公开地址（如 https://weiyu-xxx.run.app），用来拼微信登录的回调地址；不设置则按请求推断
+    public_url: str = os.environ.get("WEIYU_PUBLIC_URL", "").rstrip("/")
+    # 微信服务号（或接口测试号）：在微信里打开网页时的网页授权登录
+    wechat_appid: str = os.environ.get("WEIYU_WECHAT_APPID", "")
+    wechat_secret: str = os.environ.get("WEIYU_WECHAT_SECRET", "")
+    # 微信开放平台“网站应用”：微信以外的浏览器里扫码登录（可选）
+    wechat_open_appid: str = os.environ.get("WEIYU_WECHAT_OPEN_APPID", "")
+    wechat_open_secret: str = os.environ.get("WEIYU_WECHAT_OPEN_SECRET", "")
+    # 配置网页授权域名时微信要求放在网站根目录的校验文件 MP_verify_<这个值>.txt
+    wechat_verify: str = os.environ.get("WEIYU_WECHAT_VERIFY", "")
+    # 本地开发用的模拟登录。为防误开，在 Cloud Run 上（有 K_SERVICE 环境变量）一律无效
+    dev_login: bool = os.environ.get("WEIYU_DEV_LOGIN") == "1" and not os.environ.get("K_SERVICE")
+    # 存储：Cloud Run 上默认 Firestore（免费额度内），本地和测试默认 SQLite 文件
+    store: str = os.environ.get("WEIYU_STORE") or ("firestore" if os.environ.get("K_SERVICE") else "sqlite")
+    sqlite_path: Path = Path(os.environ.get("WEIYU_SQLITE_PATH") or (Path.cwd() / ".data" / "weiyu.db"))
+    session_days: int = _int("WEIYU_SESSION_DAYS", 30)
+
+    @property
+    def wechat_mp(self) -> bool:
+        return bool(self.wechat_appid and self.wechat_secret)
+
+    @property
+    def wechat_open(self) -> bool:
+        return bool(self.wechat_open_appid and self.wechat_open_secret)
+
+    @property
+    def accounts_enabled(self) -> bool:
+        """登录和训练记录是否可用：要有签名密钥，并且至少有一种登录方式。"""
+        return bool(self.secret) and (self.wechat_mp or self.wechat_open or self.dev_login)
+
 
 settings = Settings()

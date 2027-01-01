@@ -9,3 +9,6 @@ report*.json
 .DS_Store
 .idea/
 .vscode/
+
+# 本地 SQLite（训练记录）
+.data/

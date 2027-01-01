@@ -63,6 +63,7 @@ p { margin: 0; }
   border-radius: 16px;
   box-shadow: 0 0 0 1px rgba(255, 255, 255, .14), 0 10px 24px -8px rgba(0, 0, 0, .55);
 }
+.brand-text { flex: 1; min-width: 0; }
 .brand h1 { font-size: 30px; font-weight: 700; letter-spacing: .08em; }
 .brand p { margin-top: 4px; font-size: 14px; color: rgba(255, 255, 255, .78); }
 
@@ -347,6 +348,101 @@ details.limits ul { margin: 10px 0 0; padding-left: 18px; font-size: 14px; color
 details.limits li { margin: 4px 0; }
 
 .again { margin-bottom: 14px; }
+
+/* ---------- 账号 ---------- */
+.account { flex: none; align-self: flex-start; }
+.account-btn {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px; padding: 3px 12px 3px 3px; border-radius: 99px;
+  background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .22);
+  color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+button.account-btn { padding: 0 14px; }
+.account-btn:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.avatar { display: inline-block; flex: none; border-radius: 50%; object-fit: cover; background: #e9ecf5; }
+.avatar-text {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--mint); color: var(--navy-deep); font-weight: 700; font-size: 15px;
+}
+.toast {
+  position: fixed; z-index: 20; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px);
+  transform: translateX(-50%); width: min(92vw, 480px);
+  padding: 10px 14px; border-radius: var(--radius-md);
+  background: var(--navy-deep); color: #fff; font-size: 14px; box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
+}
+
+/* 保存这次训练 */
+.save-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-left: 5px solid var(--mint); }
+.save-text { flex: 1 1 220px; min-width: 0; }
+.save-text p { margin-top: 4px; font-size: 14px; color: #4a5178; }
+.save-actions { display: flex; gap: 8px; flex: 1 1 200px; }
+.save-actions .btn { flex: 1; min-height: 44px; }
+.save-done { font-size: 15px; width: 100%; }
+.save-done a { color: var(--mint-deep); font-weight: 600; }
+.tick { color: var(--mint-deep); font-weight: 800; margin-right: 4px; }
+
+/* 训练记录 */
+.me { display: flex; align-items: center; gap: 12px; }
+.me-text { min-width: 0; }
+.me-name { font-size: 18px; font-weight: 700; }
+.chips { display: flex; gap: 6px; overflow-x: auto; margin: 12px -4px 0; padding: 2px 4px 4px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { position: relative; flex: none; }
+.chip input { position: absolute; opacity: 0; inset: 0; margin: 0; }
+.chip span {
+  display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 13px; border-radius: 99px;
+  background: #eef1f8; color: var(--navy); font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.chip em { font-style: normal; font-size: 12px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip input:checked + span { background: var(--navy); color: #fff; }
+.chip input:checked + span em { color: var(--mint); }
+.chip input:focus-visible + span { outline: 3px solid var(--mint); outline-offset: 1px; }
+.hist-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.hist-stats div { background: #f5f7fc; border-radius: var(--radius-sm); padding: 10px 6px; text-align: center; }
+.hist-stats b { display: block; font-size: 22px; font-weight: 750; color: var(--navy); font-variant-numeric: tabular-nums; }
+.hist-stats b.lv-good { color: var(--mint-deep); }
+.hist-stats b.lv-ok { color: #b57d10; }
+.hist-stats b.lv-poor { color: #c8392e; }
+.hist-stats span { font-size: 12px; color: var(--muted); }
+.trend { margin: 14px 0 0; }
+.trend svg { display: block; width: 100%; height: auto; }
+.trend-line { fill: none; stroke: var(--navy); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend-ref { stroke: #c9cfe0; stroke-width: 1; stroke-dasharray: 4 4; }
+.trend-label { font-size: 11px; font-weight: 700; fill: var(--navy); }
+.trend-ref-label { font-size: 9px; fill: #a9b0c8; }
+.trend circle.lv-good { fill: var(--mint-deep); }
+.trend circle.lv-ok { fill: var(--amber); }
+.trend circle.lv-poor { fill: var(--coral); }
+.trend figcaption { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.hist-empty { margin-top: 14px; color: var(--muted); font-size: 14px; }
+.recs { list-style: none; margin: 10px 0 0; padding: 0; }
+.rec { position: relative; display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.rec:first-child { border-top: 0; }
+.rec-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rec-time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.rec-tech { font-size: 13px; color: var(--muted); }
+.rec-score { font-size: 20px; font-weight: 750; font-variant-numeric: tabular-nums; }
+.rec-score small { font-size: 12px; font-weight: 500; margin-left: 1px; color: var(--muted); }
+.rec-score.lv-good { color: var(--mint-deep); }
+.rec-score.lv-ok { color: #b57d10; }
+.rec-score.lv-poor { color: #c8392e; }
+.rec-del { all: unset; cursor: pointer; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.rec-del svg { width: 20px; height: 20px; fill: none; stroke: #9aa1bd; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rec-del:hover svg, .rec-del:focus-visible svg { stroke: var(--coral); }
+.rec-del:focus-visible { outline: 3px solid var(--mint); }
+.rec-confirm {
+  position: absolute; inset: 4px 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px;
+  background: var(--coral-bg); border-radius: var(--radius-sm); padding: 0 12px; font-size: 14px;
+}
+.rec-confirm span { margin-right: auto; }
+.btn-link { all: unset; cursor: pointer; font-size: 14px; font-weight: 600; color: var(--navy); padding: 8px 4px; }
+.btn-link:focus-visible { outline: 3px solid var(--mint); border-radius: 6px; }
+.btn-link.danger { color: #c8392e; }
+.btn-danger { color: #fff; background: #d9473c; }
+.acct p { font-size: 13px; }
+.acct-actions { display: flex; align-items: center; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+.acct-confirm { margin-top: 14px; padding: 12px; border-radius: var(--radius-md); background: var(--coral-bg); }
+.acct-confirm p { font-size: 14px; color: #7a2a23; }
 
 /* ---------- 页脚 ---------- */
 .foot { max-width: 560px; margin: 0 auto; padding: 8px 20px 28px; text-align: center; font-size: 13px; color: var(--muted); }

@@ -26,16 +26,21 @@
 │   ├── metrics.py             # 逐拍指标、打分、带数值的建议
 │   ├── clips.py               # 每拍的回放片段：时间段、裁切框、逐帧关键点
 │   ├── keyframes.py           # 引拍 / 击球 / 随挥关键帧（浏览器放不了视频时的备用）
+│   ├── accounts.py            # 登录（微信网页授权）与训练记录接口
+│   ├── wechat.py              # 微信 OAuth 客户端
+│   ├── store.py               # 用户与训练记录存储（Firestore / 本地 SQLite）
+│   ├── tokens.py              # 签名凭证（会话、登录 state、保存凭证）
 │   ├── config.py              # 环境变量配置
 │   └── cli.py                 # 命令行分析
 ├── web/                       # 静态网页（无构建步骤）
 │   ├── index.html  styles.css  app.js  manifest.webmanifest
 │   ├── player.js              # 动作片段播放器（原视频回放 + 骨架叠加）
+│   ├── account.js             # 登录、保存训练记录、训练历史
 │   └── assets/                # Logo 与各尺寸图标
-├── tests/                     # pytest：三段验收视频 + 接口
+├── tests/                     # pytest：三段验收视频、接口、登录与训练记录
 ├── test-videos/               # 三段测试视频（Pexels 免费授权）
 ├── scripts/                   # 本地启动脚本（Mac/Linux/WSL、Windows）
-├── deploy/                    # Cloud Run 部署、预算告警、紧急停用
+├── deploy/                    # Cloud Run 部署、登录与记录开通、预算告警、紧急停用
 └── .github/workflows/ci.yml   # 推送时跑测试，并构建镜像做真实视频冒烟测试
 ```
 
@@ -154,11 +159,50 @@ PROJECT_ID=你的项目ID ./deploy/pause.sh resume     # 恢复
 | GET | `/api/config` | 是否需要口令、分片大小、上传上限、版本 |
 | POST | `/api/uploads` | 开始上传，返回 `upload_id` |
 | PUT | `/api/uploads/{id}?offset=N` | 追加一个分片（原始字节，≤ 8 MB）；offset 不符时返回 409 和已收到的字节数，用于续传 |
-| POST | `/api/analyze` | `{"upload_id", "technique", "hand"}` → 分析报告 JSON |
+| POST | `/api/analyze` | `{"upload_id", "technique", "hand"}` → 分析报告 JSON；开通登录时带 `record_token`（24 小时内可用来保存这条记录） |
+| GET | `/api/me` | 当前用户（未登录为 null）和可用的登录方式 |
+| GET | `/auth/wechat/login` | 跳转微信授权（必须由用户点击发起） |
+| GET | `/auth/wechat/callback` | 微信回调：校验 state、换 token、拉昵称头像、登录 |
+| POST | `/api/logout` | 退出登录 |
+| DELETE | `/api/me` | 删除账号和全部训练记录 |
+| GET | `/api/history?technique=` | 训练记录（可按动作筛选）和统计 |
+| POST | `/api/history` | `{"record_token"}` → 保存一条记录 |
+| DELETE | `/api/history/{id}` | 删除一条记录 |
 
 为什么要分片上传：Cloud Run 单个请求上限是 32 MiB，而手机录 15 秒 1080p 视频就可能超过。设了口令时，请求头带 `X-Access-Code`（值为 `encodeURIComponent` 编码后的口令）。
 
 配置（环境变量）：`WEIYU_ACCESS_CODE`、`WEIYU_RATE_LIMIT_PER_HOUR`（默认 30）、`WEIYU_MAX_UPLOAD_MB`（默认 200）、`WEIYU_CHUNK_MB`（默认 8）、`WEIYU_QUEUE_WAIT_SECONDS`（默认 90）、`PORT`（默认 8080）。
+
+登录与记录相关：`WEIYU_SECRET`（签名密钥，不设则登录功能关闭）、`WEIYU_PUBLIC_URL`、`WEIYU_WECHAT_APPID` / `WEIYU_WECHAT_SECRET`（服务号）、`WEIYU_WECHAT_OPEN_APPID` / `WEIYU_WECHAT_OPEN_SECRET`（网站应用，可选）、`WEIYU_WECHAT_VERIFY`、`WEIYU_STORE`（`firestore` / `sqlite`，Cloud Run 上默认 firestore）、`WEIYU_SQLITE_PATH`、`WEIYU_DEV_LOGIN`（仅本地）。
+
+## 用户与训练记录
+
+不登录也能分析（和以前一样）。登录只用来保存训练历史：
+
+- **登录方式**：微信。在微信里打开网站时，点“登录”走服务号网页授权；在其他浏览器里，如果配置了开放平台“网站应用”，走扫码登录，否则提示“请在微信里打开”。
+- **只存最少的信息**：用户名（网站生成的编号，如 `wy_3f9a1c2b7d04`）、昵称、头像链接、认证来源。不存微信 openid / unionid 原值，只存它们的 SHA-256 摘要推出的用户名；每次登录刷新昵称和头像（用户换头像后旧链接会失效）。
+- **训练记录**：每次分析完，报告里会问“保存这次训练？”，用户点“保存”才写入，只记时间、动作类型、得分，不存视频。没登录时点“登录并保存”，登录回来会再问一次。保存凭证 24 小时内有效，同一次分析重复保存只算一条。
+- **训练历史**：点右上角头像进入，可按动作类型（高远球 / 杀球 / 正手发高远球 / 反手高远球）筛选，显示次数、最高分、平均分、得分走势；可以删除单条记录，也可以删除账号和全部记录。
+- **安全**：登录状态放在签名的 HttpOnly Cookie 里；改动数据的接口要求登录并带 `X-Weiyu: 1` 请求头（防止别的网站诱导删记录）；用户名只从签名 Cookie 里取，只能读写自己的记录。微信 AppSecret 存在 Secret Manager，只在服务端使用。
+
+### 微信账号的前提
+
+微信规定：**网页授权登录只支持已认证的服务号**（企业、机构等主体，认证每年 300 元），个人申请不了；其他类型的账号（订阅号、小程序、网站应用等）都不支持在微信里网页授权。开发测试可以用微信公众平台的“接口测试号”，但用户要先关注测试号才能登录，测试号不是正式账号。开放平台“网站应用”的扫码登录在手机上不好用（登录二维码只能用摄像头直接扫），只适合电脑。
+
+账号没配置时，网站不显示任何登录入口，分析功能不受影响。
+
+### 开通步骤
+
+1. **现在就可以做**：`PROJECT_ID=你的项目ID ./deploy/accounts.sh`。创建 Firestore 数据库、签名密钥和权限。此时还没有登录方式，登录入口不显示。
+2. **拿到服务号（或接口测试号）后**：
+   - 在微信公众平台“设置与开发 → 账号设置 → 功能设置 → 网页授权域名”填脚本最后打印的域名，下载校验文件 `MP_verify_xxxx.txt`；
+   - 运行 `WECHAT_APPID=wx... WECHAT_VERIFY=xxxx PROJECT_ID=你的项目ID ./deploy/accounts.sh`，按提示粘贴 AppSecret（不显示、不进命令历史）；
+   - 在微信里打开网站，点右上角“登录”。
+3. **本地试用**：`./scripts/run_local.sh` 默认开启“模拟登录”（输入任意昵称），记录存在 `.data/weiyu.db`。模拟登录在 Cloud Run 上无论怎么设置都不会生效。
+
+### 费用
+
+训练记录存 Firestore：免费额度为每天 5 万次读、2 万次写、2 万次删除，1 GiB 存储，只适用于项目里的 (default) 数据库（`deploy/accounts.sh` 创建的就是它）。一条记录几十字节，一次查看历史最多读 500 条，球友小范围使用远在额度内。密钥存 Secret Manager：每个结算账号每月 6 个活跃密钥版本、1 万次访问免费，本项目只用 1–2 个。
 
 ## 分析方法
 
@@ -219,6 +263,7 @@ PROJECT_ID=你的项目ID ./deploy/pause.sh resume     # 恢复
 - **持拍手选错可能误检**：例如杀球视频选“左手”时，快速上举的非持拍手可能被当成一拍。
 - **回放依赖浏览器能解码原视频**：报告只在当次分析的页面里有效，刷新或换视频后回放就没了（不存历史记录）；放不了的编码会退回关键帧。
 - **反手高远球未校准**：检出沿用头顶击球的逻辑，只放宽了挥拍速度（≥ 5 个躯干长/秒）和随挥下放（≥ 0.6 个躯干长）两个门槛，还没有真实的反手测试视频验证，报告里会提示。另外背对镜头时模型有时会把左右手认反，按所选的手检不出时会自动改用另一只手。
+- **微信登录未用真实账号测试**：登录流程按微信官方文档实现，并用模拟的微信接口做了测试，但还没有在真实服务号上跑过；Firestore 部分同理，用内存替身测过调用方式，真实数据库要部署后验证。拿到账号后请先用接口测试号试一遍。
 - **只分析单人**：画面里有多人时，MediaPipe 只跟踪其中一个。
 - **不给医疗或伤病结论**。
 
@@ -244,6 +289,7 @@ git tag -a v2.1.0 -m "微羽 v2.1.0：动作回放"
 git push origin v2.1.0
 ```
 
+- **v2.3.0**：用户功能：微信登录（服务号网页授权，可选网站应用扫码），只存用户名、昵称、头像、认证来源；每次分析后由用户决定是否保存训练记录（时间、动作、得分）；训练历史按动作筛选、统计和走势、删除记录和账号。存储用 Firestore（本地 SQLite），部署见 `deploy/accounts.sh`。尚未接入真实微信账号测试。
 - **v2.2.0**：新增反手高远球（击球点高度、肘角、挥拍速度、引拍抬肘）；技术选择改为两行两列。检出和评分尚未用真实反手视频校准。
 - **v2.1.2**：修复普通 `pip install` 后找不到网页目录（CI 里首页测试失败的真正原因）；测试明确指定网页目录。
 - **v2.1.1**：击球检出更稳：走近镜头、手臂出画的假动作改为至少被两条独立条件拒绝（新增“击球前后几帧持拍臂离画面边缘至少 7%”，发球为击球瞬间起 3%），修复 GitHub Actions 上杀球视频多检一拍导致的测试失败；CI 安装 OpenCV 所需系统库、升级到 Node 24 版 actions。

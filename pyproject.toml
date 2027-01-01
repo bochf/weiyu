@@ -1,6 +1,6 @@
 [project]
 name = "weiyu"
-version = "2.2.0"
+version = "2.3.0"
 description = "微羽 Weiyu：手机网页版羽毛球技术动作分析（FastAPI + MediaPipe Pose）"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -12,6 +12,10 @@ dependencies = [
     "numpy==1.26.4",                     # mediapipe 0.10.21 要求 numpy<2
     "fastapi==0.170.9",
     "uvicorn==0.58.0",
+    # 训练记录存 Firestore（Cloud Run 上）。新版 firestore 会拉 protobuf 5+，与 mediapipe 0.10.21
+    # 要求的 protobuf<5 冲突，导致姿态估计报错，所以两者都固定在兼容的版本
+    "google-cloud-firestore==2.27.0",
+    "protobuf==4.25.9",
 ]
 
 [project.optional-dependencies]

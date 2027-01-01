@@ -11,3 +11,4 @@ test-videos
 scripts
 deploy
 report*.json
+.data

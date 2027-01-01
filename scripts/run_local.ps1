@@ -20,4 +20,9 @@ $ip = (Get-NetIPAddress -AddressFamily IPv4 |
 Write-Host "本机打开：      http://127.0.0.1:$($env:PORT)"
 if ($ip) { Write-Host "手机（同一 Wi-Fi）：http://$($ip):$($env:PORT)" }
 Write-Host "手机和电脑连同一个 Wi-Fi 即可访问；Windows 防火墙若拦截，请允许 Python 访问专用网络。"
+# 本地默认开启“模拟登录”，不用微信账号也能试登录和训练记录（记录存在 .data\weiyu.db）。
+# 模拟登录在 Cloud Run 上无论怎么设置都不会生效。
+if (-not $env:WEIYU_SECRET) { $env:WEIYU_SECRET = "local-dev-only-secret" }
+if (-not $env:WEIYU_DEV_LOGIN) { $env:WEIYU_DEV_LOGIN = "1" }
+Write-Host "本地模拟登录已开启：点右上角“登录”，输入任意昵称即可。"
 & $python -m weiyu.server

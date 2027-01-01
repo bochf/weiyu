@@ -12,3 +12,4 @@ tests
 test-videos
 scripts
 report*.json
+.data

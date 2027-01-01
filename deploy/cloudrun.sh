@@ -4,7 +4,7 @@
 #   PROJECT_ID=my-project ./deploy/cloudrun.sh
 #
 # 可选环境变量：
-#   REGION=us-central1     区域（Tier 1 区域按最低价计免费额度，建议 us-central1 / us-east1 / us-west1）
+#   REGION=us-east4        区域（默认 us-east4）
 #   SERVICE=weiyu          服务名
 #   ACCESS_CODE=羽毛球      设置访问口令；ACCESS_CODE=- 表示取消口令；不设则保持现状
 #
@@ -13,7 +13,7 @@
 #   --min-instances 0   没人用时缩到 0，不产生费用
 #   --cpu-throttling    只在处理请求时分配 CPU（按请求计费，免费额度最大）
 #   镜像仓库清理策略     只保留最近 2 个镜像，避免超过 0.5 GB 免费存储
-# 预算告警另见 deploy/budget.sh，紧急停用见 deploy/pause.sh。
+# 预算告警另见 deploy/budget.sh，紧急停用见 deploy/pause.sh，登录与训练记录见 deploy/accounts.sh。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

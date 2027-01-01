@@ -28,25 +28,22 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__
+from . import __version__, accounts
 from .analyzer import analyze
 from .config import settings
-from .errors import AnalysisError
+from .errors import AnalysisError, ApiError
+from .store import now_iso
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("weiyu")
 
 app = FastAPI(title="微羽 Weiyu", version=__version__, docs_url=None, redoc_url=None)
+app.include_router(accounts.router)  # 登录与训练记录；必须在静态网页挂载之前注册
 
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 _analysis_lock = threading.Semaphore(1)
 _rate: dict[str, deque] = defaultdict(deque)
 _rate_lock = threading.Lock()
-
-
-class ApiError(Exception):
-    def __init__(self, message: str, status: int):
-        self.message, self.status = message, status
 
 
 @app.exception_handler(ApiError)
@@ -187,9 +184,14 @@ async def analyze_upload(req: AnalyzeRequest, request: Request):
             _analysis_lock.release()
 
     try:
-        return await run_in_threadpool(run)
+        report = await run_in_threadpool(run)
     finally:
         path.unlink(missing_ok=True)
+    # 训练记录只在用户点“保存”时才写入；这里只发一张 24 小时内有效的保存凭证
+    report["analyzed_at"] = now_iso()
+    report["record_token"] = accounts.issue_record_token(
+        report["technique"], report["overall_score"], report["analyzed_at"])
+    return report
 
 
 # ---------- 静态网页 ----------

@@ -380,6 +380,7 @@
         </div>
         ${notes}
       </section>
+      <section id="save-card" class="card save-card" hidden></section>
 
       <section class="card">
         <h2>改进建议</h2>
@@ -400,6 +401,7 @@
       <button class="btn btn-primary btn-block again" type="button" data-again>再分析一段</button>`;
     show("#report", true);
     mountReplays(r);
+    if (window.WeiyuAccount) window.WeiyuAccount.offerSave(r, $("#save-card"));
     window.scrollTo({ top: 0, behavior: "smooth" });
 
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -428,6 +430,7 @@
       $("#version").textContent = `微羽 v${state.config.version}`;
     } catch (e) { /* 用默认配置 */ }
     if (state.config.access_code_required && !state.code) showGate();
+    if (window.WeiyuAccount) window.WeiyuAccount.init();
   }
   boot();
 })();
