@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# 本地启动（macOS / Linux / WSL）。需要 Python 3.12。
+# 本地启动（macOS / Linux / WSL）。需要 uv；uv 会管理 Python 3.12 和项目环境。
 # 用法：./scripts/run_local.sh            默认 8080 端口
 #       PORT=9000 ./scripts/run_local.sh
 #       WEIYU_ACCESS_CODE=羽毛球 ./scripts/run_local.sh   试试口令模式
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-if [ ! -d .venv ]; then
-  python3.12 -m venv .venv
-  .venv/bin/pip install -q --upgrade pip
-  .venv/bin/pip install -q -e ".[dev]"
+if ! command -v uv >/dev/null 2>&1; then
+  echo "找不到 uv。请先安装 uv：https://docs.astral.sh/uv/getting-started/installation/" >&2
+  exit 1
 fi
+if [ ! -x .venv/bin/python ]; then
+  uv venv --python 3.12 .venv
+fi
+uv pip install --python .venv/bin/python -e ".[dev]"
 
 PORT="${PORT:-8080}"
 IP=$( (hostname -I 2>/dev/null || ipconfig getifaddr en0 2>/dev/null || true) | awk '{print $1}')

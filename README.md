@@ -39,21 +39,31 @@
 
 ## 本地运行
 
-需要 **Python 3.12**（MediaPipe 0.10.21 不支持 3.13）。
+需要安装 **uv**。uv 会自动管理 **Python 3.12**（MediaPipe 0.10.21 不支持 3.13）和项目虚拟环境。
 
 ```bash
 ./scripts/run_local.sh              # macOS / Linux / WSL，默认 8080 端口
 .\scripts\run_local.ps1             # Windows PowerShell
 ```
 
-脚本会在 `.venv` 里装好依赖并启动，然后打印本机和局域网地址。手机连同一个 Wi-Fi，打开局域网地址就能用。
+如果 Windows PowerShell 提示禁止运行脚本，可仅对当前 PowerShell 窗口临时放行后再启动：
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\run_local.ps1
+```
+
+关闭该窗口后策略自动恢复，不会更改系统或用户级设置。
+
+脚本会通过 uv 在 `.venv` 里创建环境、安装依赖并启动，然后打印本机和局域网地址。手机连同一个 Wi-Fi，打开局域网地址就能用。uv 安装说明见 [官方文档](https://docs.astral.sh/uv/getting-started/installation/)。
 
 也可以手动运行：
 
 ```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-python -m weiyu.server              # PORT 环境变量可改端口
+uv venv --python 3.12
+uv pip install --python .venv/bin/python -e ".[dev]"       # macOS / Linux / WSL
+uv pip install --python .venv\Scripts\python.exe -e ".[dev]" # Windows PowerShell（二选一）
+uv run --no-sync python -m weiyu.server                    # PORT 环境变量可改端口
 ```
 
 用 Docker 运行（和线上完全一致）：
@@ -66,14 +76,14 @@ docker run --rm -p 8080:8080 weiyu  # 打开 http://127.0.0.1:8080
 不经网页直接分析一段视频：
 
 ```bash
-python -m weiyu.cli test-videos/高远球测试视频.mp4 --technique clear --hand right --out report.json
+uv run --no-sync python -m weiyu.cli test-videos/高远球测试视频.mp4 --technique clear --hand right --out report.json
 # --technique：clear 高远球 / smash 杀球 / serve 正手发高远球
 ```
 
 运行测试（三段验收视频 + 接口，约 25 秒）：
 
 ```bash
-pytest
+uv run --no-sync pytest
 ```
 
 ## 部署到 Google Cloud Run
