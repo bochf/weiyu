@@ -6,7 +6,7 @@
 换一台 CPU、模型输出略有差异时结果也不会翻转。阈值都按躯干长度和秒归一化，
 与拍摄距离、分辨率、帧率无关。
 
-- 头顶击球（高远球、杀球）：手腕高于肩的局部最高点 = 击球瞬间，
+- 头顶击球（高远球、杀球、反手高远球）：手腕高于肩的局部最高点 = 击球瞬间，
   之前要有快速挥拍，之后手腕要明显下放。
 - 正手发高远球（下手）：手腕在髋部附近的局部最低点之后快速上送，
   击球瞬间取上送加速到峰值速度 70% 的那一帧。
@@ -26,6 +26,16 @@ OH_MIN_SPEED = 6.0        # 击球前 0.4 秒内手腕峰值速度下限（躯�
 OH_MIN_DROP = 1.0         # 击球后 1 秒内手腕至少下放 1 个躯干长（随挥）
 OH_PEAK_WIN = 0.25        # 局部最高点的判定窗口（秒，单侧）
 OH_NMS = 0.8              # 两拍最小间隔（秒）
+
+# 反手高远球也是头顶击球，沿用同一套检出；但它靠前臂外旋“闪腕”发力，击球后收拍短促，
+# 随挥下放和挥拍速度都比正手小，这两个门槛放宽。其余条件（出画、姿态可靠）不变。
+BH_MIN_SPEED = 5.0
+BH_MIN_DROP = 0.6
+OVERHEAD_LIMITS = {          # 技术 → (挥拍速度下限, 随挥下放下限)
+    "clear": (OH_MIN_SPEED, OH_MIN_DROP),
+    "smash": (OH_MIN_SPEED, OH_MIN_DROP),
+    "backhand": (BH_MIN_SPEED, BH_MIN_DROP),
+}
 
 # ---- 两种技术共用的可靠性条件 ----
 FRAME_MARGIN = 0.07       # 击球前后几帧持拍腕、肘离画面边缘至少 7%：球拍还要比手腕高出一截，
@@ -96,7 +106,8 @@ def _window(body: Body, t: int, a: float, b: float) -> tuple[int, int]:
     return max(s, t + int(round(a * body.fps))), min(e, t + int(round(b * body.fps)) + 1)
 
 
-def overhead_candidates(body: Body, side: Side) -> list[Candidate]:
+def overhead_candidates(body: Body, side: Side, min_speed: float = OH_MIN_SPEED,
+                        min_drop: float = OH_MIN_DROP) -> list[Candidate]:
     w = side.wrist
     lift = (body.shoulder_mid[:, 1] - body.xy[:, w, 1]) / body.torso  # 向上为正
     speed = body.wrist_speed(side)
@@ -115,9 +126,9 @@ def overhead_candidates(body: Body, side: Side) -> list[Candidate]:
             out.append(Candidate(t, False, "出画", f)); continue
         if f["lift"] < OH_MIN_LIFT:
             out.append(Candidate(t, False, "手腕不够高", f)); continue
-        if f["peak_speed"] < OH_MIN_SPEED:
+        if f["peak_speed"] < min_speed:
             out.append(Candidate(t, False, "挥拍太慢", f)); continue
-        if f["drop"] < OH_MIN_DROP:
+        if f["drop"] < min_drop:
             out.append(Candidate(t, False, "没有随挥下放", f)); continue
         out.append(Candidate(t, True, "", f))
     return out
@@ -173,7 +184,8 @@ def detect(body: Body, technique: str, side: Side) -> tuple[list[Hit], list[Cand
         cands = serve_candidates(body, side)
         kept = _nms([c for c in cands if c.ok], body.frames(SV_NMS), key=lambda c: c.features["rise"])
     else:
-        cands = overhead_candidates(body, side)
+        min_speed, min_drop = OVERHEAD_LIMITS[technique]
+        cands = overhead_candidates(body, side, min_speed, min_drop)
         kept = _nms([c for c in cands if c.ok], body.frames(OH_NMS), key=lambda c: c.features["peak_speed"])
     hits = [_phases(body, technique, side, c) for c in kept]
     return hits, cands

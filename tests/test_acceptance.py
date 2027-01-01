@@ -135,3 +135,28 @@ def test_smash_closeup_rejected_by_independent_checks():
             not body.in_frame_around(t, [side.wrist, side.elbow], FRAME_HALF, FRAME_HALF, FRAME_MARGIN),
         ]
         assert sum(failed) >= 2, f"第 {t} 帧只被 {sum(failed)} 条条件拒绝"
+
+
+def test_backhand_pipeline_runs_and_is_flagged_uncalibrated():
+    """反手高远球：还没有真实的反手测试视频，这里只验证整条流水线能跑通、指标齐全、
+    报告里提示“未校准”。有了反手视频后，在 CASES 里加一条拍数验收。"""
+    from weiyu.analyzer import analyze
+    from conftest import VIDEOS
+
+    r = analyze(str(VIDEOS / "高远球测试视频.mp4"), "backhand", "right")
+    assert r["technique_name"] == "反手高远球"
+    assert any("校准" in n for n in r["notes"])
+    for h in r["hits"]:
+        assert {m["key"] for m in h["metrics"]} == {"height", "elbow", "speed", "elbow_lead"}
+        lead = next(m for m in h["metrics"] if m["key"] == "elbow_lead")
+        assert re.search(r"\d", lead["text"])
+        assert any(l["text"].startswith("抬肘") for l in h["clip"]["labels"])
+
+
+def test_backhand_thresholds_do_not_add_false_hits(reports):
+    """反手放宽了速度和随挥门槛；杀球视频里走近镜头的假动作仍不能被算成一拍。"""
+    from weiyu.analyzer import analyze
+    from conftest import VIDEOS
+
+    r = analyze(str(VIDEOS / "杀球测试视频.mp4"), "backhand", "right")
+    assert r["hit_count"] == 1

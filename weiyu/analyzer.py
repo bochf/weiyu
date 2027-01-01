@@ -17,7 +17,9 @@ from .video import MAX_SECONDS, decode
 
 log = logging.getLogger(__name__)
 
-TECHNIQUES = {"clear": "高远球", "smash": "杀球", "serve": "正手发高远球"}
+TECHNIQUES = {"clear": "高远球", "smash": "杀球", "serve": "正手发高远球", "backhand": "反手高远球"}
+# 还没用真实视频校准过检出阈值和评分的技术，报告里会加一条提示
+UNCALIBRATED = {"backhand"}
 HANDS = {"right": "右手", "left": "左手"}
 MIN_COVERAGE = 0.5
 
@@ -27,6 +29,7 @@ LIMITATIONS = [
     "所有角度和位置都是在画面内二维测量的，受机位影响；请尽量用侧后方约 45°、与腰同高的机位，全身入镜。",
     "“击球点前后位置”和“躯干前倾”用挥拍方向判断身体朝向，正面或很低的机位下偏差较大。",
     "挥拍速度按躯干长 0.5 m 换算成 m/s，是估算值；30fps 及以下的视频会低估峰值速度。",
+    "背对镜头（例如反手）时，模型有时会把左右手认反；按所选的手检不出时会自动改用另一只手并提示。",
 ]
 
 REJECT_HINTS = {
@@ -42,7 +45,7 @@ REJECT_HINTS = {
 
 def analyze(path: str, technique: str, hand: str) -> dict:
     if technique not in TECHNIQUES:
-        raise AnalysisError("请选择技术动作：高远球、杀球或正手发高远球。", 400)
+        raise AnalysisError("请选择技术动作：高远球、杀球、正手发高远球或反手高远球。", 400)
     if hand not in HANDS:
         raise AnalysisError("请选择持拍手：右手或左手。", 400)
     t0 = time.time()
@@ -70,6 +73,9 @@ def analyze(path: str, technique: str, hand: str) -> dict:
             "最低点不在腰髋附近" if technique == "serve" else "手腕不够高"]
         raise AnalysisError(f"没有检出{TECHNIQUES[technique]}击球。{hint}")
 
+    if technique in UNCALIBRATED:
+        notes.append(f"{TECHNIQUES[technique]}是新加的，检出和评分还没用真实的{TECHNIQUES[technique]}视频校准过，"
+                     "结果仅供参考；如果拍数或分数明显不对，请把视频发给作者。")
     if video.truncated:
         notes.append(f"视频超过 {MAX_SECONDS:.0f} 秒，只分析了前 {MAX_SECONDS:.0f} 秒。")
     if video.cuts:
@@ -141,6 +147,8 @@ def _contact_labels(technique: str, hit, metrics: list[Metric]) -> list[tuple[in
         labels.append((s.knee, f"膝角 {by['knee'].display}"))
     if technique == "smash" and "lean" in by:
         labels.append((s.hip, by["lean"].display))
+    if technique == "backhand" and "elbow_lead" in by:
+        labels.append((s.shoulder, f"抬肘 {by['elbow_lead'].display}"))
     if technique == "serve" and "height" in by:
         labels.append((s.hip, by["height"].display))
     return labels

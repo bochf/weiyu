@@ -4,7 +4,7 @@
 
   const $ = (sel) => document.querySelector(sel);
   const CODE_KEY = "weiyu.accessCode";
-  const TECH_NAMES = { clear: "高远球", smash: "杀球", serve: "正手发高远球" };
+  const TECH_NAMES = { clear: "高远球", smash: "杀球", serve: "正手发高远球", backhand: "反手高远球" };
 
   const state = {
     config: { access_code_required: false, chunk_bytes: 8 << 20, max_upload_bytes: 200 << 20 },

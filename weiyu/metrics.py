@@ -106,7 +106,9 @@ def m_height_overhead(body: Body, hit: Hit, technique: str) -> Metric:
     text = f"击球瞬间手腕高出肩部 {pct:.0f}% 臂长，{where}（手臂伸直举过头顶约为 100%）。"
     advice = None
     if score < ADVICE_BELOW:
-        aim = "高点击球是高远球打得远的前提" if technique == "clear" else "击球点越高，杀球下压角度越大"
+        aim = {"clear": "高点击球是高远球打得远的前提",
+               "smash": "击球点越高，杀球下压角度越大",
+               "backhand": "反手高远球本来就难打远，击球点一低球更容易半场"}[technique]
         advice = (f"击球点偏低：手腕只高出肩部 {pct:.0f}% 臂长，建议提高到 80% 以上。"
                   f"{aim}；提前启动、侧身后撤到球的后下方，挥拍时手臂向上充分伸展，在最高点击球。")
     return Metric("height", "击球点高度", ratio, "arm_ratio", f"{pct:.0f}%", score, text, advice)
@@ -118,13 +120,19 @@ def m_elbow(body: Body, hit: Hit, technique: str) -> Metric:
     if technique == "serve":
         score = curve(ang, [(80, 35), (110, 60), (135, 90), (150, 100)])
         ideal = "130° 以上"
+    elif technique == "backhand":
+        score = curve(ang, [(90, 30), (120, 55), (140, 80), (155, 100)])
+        ideal = "150° 以上"
     else:
         score = curve(ang, [(90, 30), (120, 55), (145, 80), (160, 95), (170, 100)])
         ideal = "155° 以上（接近伸直）"
     text = f"击球瞬间持拍臂肘角 {ang:.0f}°，理想为 {ideal}。"
     advice = None
     if score < ADVICE_BELOW:
-        if technique == "serve":
+        if technique == "backhand":
+            advice = (f"反手击球时肘角只有 {ang:.0f}°，手臂还弯着就击球了。建议击球瞬间以肘为轴把前臂向上甩直，"
+                      "肘角到 150° 以上，配合前臂外旋和手腕闪动发力。")
+        elif technique == "serve":
             advice = (f"发球击球时肘角 {ang:.0f}°，手臂收得太紧。建议击球时前臂自然伸出到 130° 以上，"
                       "用前臂内旋和手腕发力把球向前上方送出，而不是只靠屈肘甩拍。")
         else:
@@ -173,6 +181,7 @@ def m_speed(body: Body, hit: Hit, technique: str) -> Metric:
         "clear": [(4, 30), (8, 60), (12, 85), (16, 100)],
         "smash": [(5, 30), (10, 60), (15, 85), (20, 100)],
         "serve": [(3, 30), (6, 60), (9, 85), (12, 100)],
+        "backhand": [(3, 30), (6, 60), (9, 85), (12, 100)],
     }[technique]
     score = curve(v_t, pts)
     fps_note = "；视频帧率较低，实际速度可能更快" if body.fps < 40 else ""
@@ -184,6 +193,8 @@ def m_speed(body: Body, hit: Hit, technique: str) -> Metric:
             tip = "杀球要靠蹬地、转体、大臂带小臂、前臂内旋的连贯鞭打，击球前握拍放松、击球瞬间再握紧"
         elif technique == "serve":
             tip = "发球时以肩为轴由后向前下方加速挥拍，击球瞬间前臂内旋、手指握紧，把加速留到最后"
+        elif technique == "backhand":
+            tip = "反手主要靠前臂外旋加手腕闪动的爆发力：握拍放松，拇指顶住拍柄宽面，击球瞬间突然握紧、短促发力"
         else:
             tip = "挥拍从慢到快，击球前一刻才发力，配合转体和前臂内旋把拍头甩出去"
         advice = f"挥拍速度偏慢：手腕峰值约 {v_m:.1f} m/s，目标 {good_m:.0f} m/s 以上。{tip}。"
@@ -287,10 +298,34 @@ def m_follow_serve(body: Body, hit: Hit, technique: str) -> Metric:
     return Metric("follow", "随挥上送", rel, "torso", disp, score, text, advice)
 
 
+def m_elbow_lead(body: Body, hit: Hit, technique: str) -> Metric:
+    """引拍抬肘：击球前 0.05–0.5 秒内持拍肘抬到的最高位置，相对肩线（躯干长）。
+    反手高远球讲究“肘关节领先”：转身背对球网后先把肘抬到肩以上、肘尖指向来球，再以肘为轴甩前臂。"""
+    s, t = hit.side, hit.contact
+    seg_s, _ = body.seg_bounds(t)
+    a = max(seg_s, t - body.frames(0.5))
+    b = max(a + 1, t - body.frames(0.05) + 1)
+    lift = (body.shoulder_mid[a:b, 1] - body.xy[a:b, s.elbow, 1]) / body.torso[a:b]
+    if not np.isfinite(lift).any():
+        return _unmeasurable("elbow_lead", "引拍抬肘")
+    rel = float(np.nanmax(lift))
+    cm = rel * NOMINAL_TORSO_M * 100
+    score = curve(rel, [(-0.3, 30), (0.0, 60), (0.2, 85), (0.35, 100)])
+    pos = f"肩部以上约 {cm:.0f} cm" if rel >= 0 else f"肩部以下约 {-cm:.0f} cm"
+    text = f"击球前持拍肘最高抬到{pos}；反手高远球要求抬肘、肘关节领先（肩上 15 cm 以上为好）。"
+    advice = None
+    if score < ADVICE_BELOW:
+        advice = (f"引拍抬肘不够：击球前肘部最高只到{pos}。反手高远球要先转身背对球网，"
+                  "把持拍肘抬到肩部以上、肘尖指向来球，再以肘为轴向上甩前臂；肘抬不起来，前臂就甩不开，球打不远。")
+    disp = f"肩上 {cm:.0f} cm" if cm >= 0 else f"肩下 {-cm:.0f} cm"
+    return Metric("elbow_lead", "引拍抬肘", rel, "torso", disp, score, text, advice)
+
+
 TECHNIQUE_METRICS = {
     "clear": [m_height_overhead, m_elbow, m_knee, m_follow_overhead],
     "smash": [m_height_overhead, m_front, m_speed, m_lean, m_follow_overhead],
     "serve": [m_height_serve, m_elbow, m_speed, m_follow_serve],
+    "backhand": [m_height_overhead, m_elbow, m_speed, m_elbow_lead],
 }
 
 

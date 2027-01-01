@@ -69,7 +69,7 @@ def test_not_a_video_gives_chinese_error(client):
 def test_invalid_technique(client):
     uid = _upload(client, (VIDEOS / "正手发高远球测试视频.mp4").read_bytes())
     r = client.post("/api/analyze", json={"upload_id": uid, "technique": "drop", "hand": "right"})
-    assert r.status_code == 400 and "高远球" in r.json()["error"]
+    assert r.status_code == 400 and "反手高远球" in r.json()["error"]
 
 
 def test_access_code(monkeypatch, client):
