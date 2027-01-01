@@ -1,0 +1,14 @@
+# gcloud run deploy --source 上传源码时忽略这些（有了本文件，gcloud 不再读 .gitignore）
+.git
+.github
+.gitignore
+.venv
+**/__pycache__
+.pytest_cache
+*.egg-info
+build
+dist
+tests
+test-videos
+scripts
+report*.json

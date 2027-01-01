@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install ".[dev]"
+      - name: Run tests (three acceptance videos + API)
+        run: pytest
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t weiyu:ci .
+      - name: Smoke test the container with a real video
+        run: |
+          set -euo pipefail
+          docker run -d --name weiyu -p 8080:8080 weiyu:ci
+          for i in $(seq 1 30); do curl -fs localhost:8080/api/health && break; sleep 1; done
+          curl -fs localhost:8080/ | grep -q "微羽"
+          UID_=$(curl -fs -X POST localhost:8080/api/uploads | python3 -c "import sys,json;print(json.load(sys.stdin)['upload_id'])")
+          curl -fs -X PUT --data-binary @"test-videos/正手发高远球测试视频.mp4" \
+            -H "Content-Type: application/octet-stream" "localhost:8080/api/uploads/${UID_}?offset=0"
+          curl -fs -X POST -H "Content-Type: application/json" \
+            -d "{\"upload_id\":\"${UID_}\",\"technique\":\"serve\",\"hand\":\"right\"}" \
+            localhost:8080/api/analyze > report.json
+          python3 -c "import json;r=json.load(open('report.json'));print('hits',r['hit_count'],'score',r['overall_score']);assert r['hit_count']==1"
+          docker images weiyu:ci --format "image size: {{.Size}}"
+      - if: failure()
+        run: docker logs weiyu || true

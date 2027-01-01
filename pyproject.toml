@@ -1,0 +1,33 @@
+[project]
+name = "weiyu"
+version = "2.0.0"
+description = "微羽 Weiyu：手机网页版羽毛球技术动作分析（FastAPI + MediaPipe Pose）"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "MIT" }
+dependencies = [
+    # 0.10.21 是最后一个带 solutions.pose 且模型随包安装的版本：构建和运行时都不用联网下载模型
+    "mediapipe==0.10.21",
+    "opencv-contrib-python==4.11.0.86",  # mediapipe 依赖它；固定版本以兼容 numpy 1.x
+    "numpy==1.26.4",                     # mediapipe 0.10.21 要求 numpy<2
+    "fastapi==0.170.9",
+    "uvicorn==0.58.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "httpx==0.29.0"]
+
+[project.scripts]
+weiyu-serve = "weiyu.server:main"
+weiyu-analyze = "weiyu.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["weiyu"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>微羽 · 羽毛球动作分析</title>
+  <meta name="description" content="用手机录一段羽毛球挥拍，自动检出每一拍并给出带数值的改进建议。">
+  <meta name="theme-color" content="#10153a">
+  <link rel="icon" href="/assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="brand">
+    <svg class="court" viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect x="40" y="-20" width="320" height="300" />
+      <line x1="40" y1="70" x2="360" y2="70" />
+      <line x1="200" y1="70" x2="200" y2="280" />
+      <line x1="62" y1="-20" x2="62" y2="280" />
+      <line x1="338" y1="-20" x2="338" y2="280" />
+      <line x1="40" y1="10" x2="360" y2="10" />
+    </svg>
+    <div class="brand-inner">
+      <img class="logo" src="/assets/logo-192.png" width="64" height="64" alt="微羽 Logo">
+      <div>
+        <h1>微羽</h1>
+        <p>录一段羽毛球挥拍，自动检出每一拍，告诉你哪里还能更好。</p>
+      </div>
+    </div>
+  </header>
+
+  <main id="app">
+    <!-- 访问口令（仅在服务端设置了口令时显示） -->
+    <section id="gate" class="card" hidden>
+      <h2>输入访问口令</h2>
+      <p class="muted">这个网站只给球友用。口令请向分享链接的人要。</p>
+      <form id="gate-form" class="gate-row">
+        <input id="gate-input" type="text" inputmode="text" autocomplete="off" placeholder="访问口令" required>
+        <button class="btn btn-primary" type="submit">进入</button>
+      </form>
+      <p id="gate-error" class="field-error" hidden></p>
+    </section>
+
+    <!-- 选择与上传 -->
+    <section id="setup">
+      <div class="card">
+        <h2>练的是哪一拍</h2>
+        <div class="seg seg-3" role="radiogroup" aria-label="技术动作">
+          <label><input type="radio" name="technique" value="clear" checked><span>高远球</span></label>
+          <label><input type="radio" name="technique" value="smash"><span>杀球</span></label>
+          <label><input type="radio" name="technique" value="serve"><span>正手发高远球</span></label>
+        </div>
+        <h3>持拍手</h3>
+        <div class="seg seg-2" role="radiogroup" aria-label="持拍手">
+          <label><input type="radio" name="hand" value="right" checked><span>右手</span></label>
+          <label><input type="radio" name="hand" value="left"><span>左手</span></label>
+        </div>
+      </div>
+
+      <div class="card tips">
+        <div class="tips-text">
+          <h2>这样拍，分析才准</h2>
+          <ul>
+            <li><b>机位</b>在你的侧后方约 45°，手机与腰同高、固定不动</li>
+            <li><b>时长</b> 5–15 秒，包含 1–3 次完整击球</li>
+            <li><b>全身入镜</b>：头、脚和举起的球拍都要在画面里</li>
+            <li>画面里最好只有你一个人</li>
+          </ul>
+        </div>
+        <svg class="tips-diagram" viewBox="0 -8 120 158" role="img" aria-label="机位示意：手机放在球员侧后方约 45 度">
+          <rect x="8" y="6" width="104" height="138" rx="2" class="d-court" />
+          <line x1="8" y1="46" x2="112" y2="46" class="d-court" />
+          <line x1="8" y1="6" x2="112" y2="6" class="d-net" />
+          <text x="60" y="4" class="d-label" text-anchor="middle" dominant-baseline="auto">球网</text>
+          <circle cx="66" cy="82" r="7" class="d-player" />
+          <line x1="66" y1="82" x2="60" y2="60" class="d-facing" />
+          <line x1="66" y1="82" x2="98" y2="122" class="d-ray" />
+          <path d="M66 104 A 22 22 0 0 0 83 96" class="d-arc" />
+          <text x="60" y="114" class="d-label">45°</text>
+          <rect x="94" y="118" width="12" height="18" rx="2.5" class="d-phone" transform="rotate(-38 100 127)" />
+          <text x="66" y="142" class="d-label" text-anchor="middle">手机</text>
+        </svg>
+      </div>
+
+      <div class="card">
+        <h2>选视频</h2>
+        <div class="pick-row">
+          <label class="btn btn-pick">
+            <input id="record-input" type="file" accept="video/*" capture="environment" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" class="fill"/></svg>
+            录制视频
+          </label>
+          <label class="btn btn-pick">
+            <input id="album-input" type="file" accept="video/*" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M6.5 16l4-4.5 3 3 2-2 2.5 3.5"/><circle cx="9" cy="9" r="1.3" class="fill"/></svg>
+            从相册选择
+          </label>
+        </div>
+
+        <div id="preview" class="preview" hidden>
+          <video id="preview-video" controls playsinline muted preload="metadata"></video>
+          <p id="preview-meta" class="muted"></p>
+          <p id="preview-warn" class="field-warn" hidden></p>
+        </div>
+      </div>
+
+      <button id="start" class="btn btn-primary btn-block" type="button" disabled>开始分析</button>
+      <p id="start-hint" class="muted center">先选择或录制一段视频</p>
+    </section>
+
+    <!-- 进行中 -->
+    <section id="busy" class="card busy" hidden aria-live="polite">
+      <div class="shuttle" aria-hidden="true"></div>
+      <h2 id="busy-title">正在上传视频</h2>
+      <div class="bar"><div id="busy-bar" class="bar-fill"></div></div>
+      <p id="busy-detail" class="muted">请保持页面打开</p>
+    </section>
+
+    <!-- 失败 -->
+    <section id="failure" class="card failure" hidden role="alert">
+      <h2>没能完成分析</h2>
+      <p id="failure-msg"></p>
+      <div class="actions">
+        <button id="retry" class="btn btn-primary" type="button">重新分析这段</button>
+        <button id="change" class="btn btn-ghost" type="button">换一段视频</button>
+      </div>
+    </section>
+
+    <!-- 报告 -->
+    <section id="report" hidden></section>
+  </main>
+
+  <footer class="foot">
+    <p>动作分析仅供训练参考，不构成医疗或伤病建议。</p>
+    <p class="muted" id="version"></p>
+  </footer>
+
+  <dialog id="zoom" aria-label="关键帧大图">
+    <div id="zoom-body"></div>
+    <form method="dialog"><button class="btn btn-ghost btn-block">关闭</button></form>
+  </dialog>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>
