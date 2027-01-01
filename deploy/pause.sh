@@ -5,7 +5,7 @@
 #   PROJECT_ID=my-project ./deploy/pause.sh resume   恢复
 set -euo pipefail
 : "${PROJECT_ID:?请设置 PROJECT_ID}"
-REGION="${REGION:-us-central1}"
+REGION="${REGION:-us-east4}"
 SERVICE="${SERVICE:-weiyu}"
 if [ "${1:-pause}" = "resume" ]; then
   gcloud run services update "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --ingress all

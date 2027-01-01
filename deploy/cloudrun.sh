@@ -18,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 : "${PROJECT_ID:?请设置 PROJECT_ID，例如 PROJECT_ID=my-project ./deploy/cloudrun.sh}"
-REGION="${REGION:-us-central1}"
+REGION="${REGION:-us-east4}"
 SERVICE="${SERVICE:-weiyu}"
 
 echo "==> 项目 ${PROJECT_ID}，区域 ${REGION}，服务 ${SERVICE}"
