@@ -9,6 +9,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _default_static_dir() -> Path:
+    """网页文件所在目录（没设 WEIYU_STATIC_DIR 时）。
+
+    源码运行或可编辑安装时包就在仓库里，用仓库的 web/；普通 pip 安装后包在 site-packages 里，
+    旁边没有 web/，这时用当前目录下的 web/（在仓库根目录运行时就是它）。Docker 里用环境变量指定。
+    """
+    for p in (ROOT / "web", Path.cwd() / "web"):
+        if (p / "index.html").is_file():
+            return p
+    return ROOT / "web"
+
+
+
 def _int(name: str, default: int) -> int:
     try:
         return int(os.environ.get(name, default))
@@ -28,7 +41,7 @@ class Settings:
     queue_wait_seconds: int = _int("WEIYU_QUEUE_WAIT_SECONDS", 90)
     upload_ttl_seconds: int = _int("WEIYU_UPLOAD_TTL_SECONDS", 900)
     upload_dir: Path = Path(os.environ.get("WEIYU_UPLOAD_DIR", "/tmp/weiyu-uploads"))
-    static_dir: Path = Path(os.environ.get("WEIYU_STATIC_DIR", str(ROOT / "web")))
+    static_dir: Path = Path(os.environ.get("WEIYU_STATIC_DIR") or _default_static_dir())
 
 
 settings = Settings()
