@@ -12,7 +12,7 @@
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const TECH = { clear: "高远球", smash: "杀球", serve: "正手发高远球", backhand: "反手高远球" };
-  const SOURCE = { wechat: "微信登录", dev: "本地测试登录" };
+  const SOURCE = { google: "Google 登录", wechat: "微信登录", dev: "本地测试登录" };
   const PENDING_KEY = "weiyu.pendingRecord";
   const LOGIN_ERRORS = {
     not_configured: "微信登录还没开通。",
@@ -21,9 +21,14 @@
     denied: "你取消了微信授权，没有登录。",
     snapshot: "请先点页面底部的“使用完整服务”，再点登录。",
     wechat: "微信登录失败了，请稍后再试。",
+    google: "Google 登录失败了，请稍后再试。",
+    open_in_browser: "微信等 App 的内置浏览器里不能用 Google 登录：请点右上角“···”，选择“在浏览器打开”，再登录。",
   };
   const levelOf = (s) => (s >= 80 ? "good" : s >= 60 ? "ok" : "poor");
   const inWeChat = /micromessenger/i.test(navigator.userAgent);
+  // Google 禁止在 App 内置浏览器里登录（微信、LinkedIn、Facebook 等），与服务端的判断一致
+  const inApp = /micromessenger|fban|fbav|instagram|linkedinapp|line\/|weibo|dingtalk/i.test(navigator.userAgent);
+  const G_LOGO = '<svg class="g-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
 
   const st = { me: null, login: { enabled: false }, filter: "", savedTokens: new Set(), hiddenByHistory: [] };
 
@@ -78,6 +83,24 @@
     return st.login.enabled;
   }
 
+  // 用哪种方式登录：在微信里且配了服务号 → 微信；否则有 Google 就用 Google；再否则微信扫码 / 本地模拟
+  function provider() {
+    const l = st.login;
+    if (inWeChat && l.wechat_mp) return "wechat";
+    if (l.google) return "google";
+    if (l.wechat_mp || l.wechat_open) return "wechat";
+    if (l.dev) return "dev";
+    return null;
+  }
+
+  function loginButton(label) {
+    if (provider() === "google") {
+      return `<button type="button" class="btn btn-google" data-login>${G_LOGO}<span>${esc(label.replace("登录", "用 Google 登录"))}</span></button>`;
+    }
+    const text = provider() === "wechat" ? label.replace("登录", "微信登录") : label;
+    return `<button type="button" class="btn btn-primary" data-login>${esc(text)}</button>`;
+  }
+
   function startLogin(pendingReport) {
     if (pendingReport && pendingReport.record_token) {
       try {
@@ -87,13 +110,14 @@
         }));
       } catch (e) { /* 隐私模式下存不了，登录回来就不再提示 */ }
     }
-    const l = st.login;
-    if (l.wechat_mp && (inWeChat || !l.wechat_open)) {
-      if (!inWeChat) { toast(LOGIN_ERRORS.open_in_wechat, 7000); return; }
+    const p = provider();
+    if (p === "google") {
+      if (inApp) { toast(LOGIN_ERRORS.open_in_browser, 8000); return; }
+      location.href = "/auth/google/login";
+    } else if (p === "wechat") {
+      if (st.login.wechat_mp && !st.login.wechat_open && !inWeChat) { toast(LOGIN_ERRORS.open_in_wechat, 7000); return; }
       location.href = "/auth/wechat/login";
-    } else if (l.wechat_open) {
-      location.href = "/auth/wechat/login";
-    } else if (l.dev) {
+    } else if (p === "dev") {
       const name = prompt("本地测试登录：输入一个昵称", "测试球友");
       if (name) location.href = `/auth/dev/login?name=${encodeURIComponent(name)}`;
     }
@@ -130,10 +154,12 @@
         </div>`;
       el.querySelector("[data-save]").addEventListener("click", () => save(report.record_token, el, what));
     } else {
+      const inAppHint = provider() === "google" && inApp
+        ? `<p class="save-hint">在微信等 App 里打开的网页不能用 Google 登录，请先点右上角“···”选择“在浏览器打开”。</p>` : "";
       el.innerHTML = `
-        <div class="save-text"><h2>想留下这次的成绩？</h2><p>${what}｜登录后可以保存，只记时间、动作和得分。</p></div>
-        <div class="save-actions">
-          <button type="button" class="btn btn-primary" data-login>${st.login.dev && !st.login.wechat_mp && !st.login.wechat_open ? "登录并保存" : "微信登录并保存"}</button>
+        <div class="save-text"><h2>想留下这次的成绩？</h2><p>${what}｜登录后可以保存，只记时间、动作和得分。</p>${inAppHint}</div>
+        <div class="save-actions${provider() === "google" ? " stack" : ""}">
+          ${loginButton("登录并保存")}
           <button type="button" class="btn btn-ghost" data-skip>不保存</button>
         </div>`;
       el.querySelector("[data-login]").addEventListener("click", () => startLogin(report));

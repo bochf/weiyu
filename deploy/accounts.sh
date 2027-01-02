@@ -9,7 +9,11 @@
 #   3. 给 Cloud Run 的运行账号授权读写 Firestore、读取这些密钥
 #   4. 更新服务：WEIYU_STORE=firestore、WEIYU_PUBLIC_URL、密钥以环境变量形式注入
 #
-# 微信账号拿到之后再运行一次，并带上：
+# 开通 Google 登录（先在 Google Cloud 控制台建好 OAuth 客户端，步骤见 README）后再运行一次，并带上：
+#   GOOGLE_CLIENT_ID=xxx.apps.googleusercontent.com   客户端 ID。客户端密钥会提示你粘贴，不会显示、不进命令历史
+#   GOOGLE_SECRET_UPDATE=1   已经存过客户端密钥、需要换新的时候加上
+#
+# 以后拿到微信服务号，再运行一次并带上：
 #   WECHAT_APPID=wx...       服务号（或接口测试号）的 AppID。AppSecret 会提示你粘贴，不会显示、不进命令历史
 #   WECHAT_SECRET_UPDATE=1   已经存过 AppSecret、需要换新的时候加上
 #   WECHAT_VERIFY=xxxx       微信后台配置“网页授权域名”时下载的 MP_verify_xxxx.txt 里的内容
@@ -17,7 +21,7 @@
 # 可选：REGION（默认 us-east4）、SERVICE（默认 weiyu）、FIRESTORE_LOCATION（默认与 REGION 相同）
 #
 # 费用：Firestore 免费额度为每天 5 万次读、2 万次写、1 GiB 存储；Secret Manager 每个结算账号每月
-# 6 个活跃密钥版本、1 万次访问免费。本项目只用 1–2 个密钥，每次实例启动读一次。
+# 6 个活跃密钥版本、1 万次访问免费。本项目用 2–3 个密钥，每次实例启动读一次。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -69,6 +73,19 @@ fi
 ENVS="WEIYU_STORE=firestore,WEIYU_PUBLIC_URL=${URL}"
 SECRETS="WEIYU_SECRET=weiyu-secret:latest"
 
+if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
+  echo "==> Google 客户端密钥（google-client-secret）"
+  ensure_secret google-client-secret
+  if ! has_version google-client-secret || [ "${GOOGLE_SECRET_UPDATE:-}" = "1" ]; then
+    read -r -s -p "    粘贴 OAuth 客户端密钥（不会显示）：" G_SECRET; echo
+    [ -n "${G_SECRET}" ] || { echo "没有输入客户端密钥" >&2; exit 1; }
+    printf '%s' "${G_SECRET}" | gcloud secrets versions add google-client-secret --data-file=- >/dev/null
+    unset G_SECRET
+  fi
+  ENVS="${ENVS},WEIYU_GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}"
+  SECRETS="${SECRETS},WEIYU_GOOGLE_CLIENT_SECRET=google-client-secret:latest"
+fi
+
 if [ -n "${WECHAT_APPID:-}" ]; then
   echo "==> 微信 AppSecret（wechat-secret）"
   ensure_secret wechat-secret
@@ -91,8 +108,10 @@ gcloud run services update "${SERVICE}" --region "${REGION}" \
 
 echo
 echo "完成：${URL}"
+echo "Google OAuth 客户端的“已获授权的重定向 URI”填：${URL}/auth/google/callback"
 if [ -n "${WECHAT_APPID:-}" ]; then
   echo "微信后台“网页授权域名”填：${URL#https://}"
-else
-  echo "还没配置微信：登录按钮暂不显示，分析功能不受影响。拿到服务号后带上 WECHAT_APPID=... 再运行一次。"
+fi
+if [ -z "${GOOGLE_CLIENT_ID:-}${WECHAT_APPID:-}" ]; then
+  echo "还没配置登录方式：登录按钮暂不显示，分析功能不受影响。建好 Google OAuth 客户端后带上 GOOGLE_CLIENT_ID=... 再运行一次。"
 fi

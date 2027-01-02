@@ -1,6 +1,6 @@
 [project]
 name = "weiyu"
-version = "2.3.0"
+version = "2.4.0"
 description = "微羽 Weiyu：手机网页版羽毛球技术动作分析（FastAPI + MediaPipe Pose）"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

@@ -1,7 +1,9 @@
 """登录与训练记录接口。
 
   GET    /api/me                      当前用户（未登录为 null）和可用的登录方式
-  GET    /auth/wechat/login           跳转微信授权（必须由用户点击发起）
+  GET    /auth/google/login           跳转 Google 授权
+  GET    /auth/google/callback        Google 回调：校验 state → 换 token（PKCE）→ 校验 ID 令牌 → 登录
+  GET    /auth/wechat/login           跳转微信授权（必须由用户点击发起；拿到服务号后启用）
   GET    /auth/wechat/callback        微信回调：校验 state → 换 token → 拉昵称头像 → 登录
   GET    /auth/dev/login?name=        本地开发用的模拟登录（线上无效）
   POST   /api/logout                  退出登录
@@ -25,7 +27,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from pydantic import BaseModel
 
-from . import tokens, wechat
+from . import google_oauth, tokens, wechat
 from .config import settings as _default_settings
 from .errors import ApiError
 from .store import Record, get_store, username_for
@@ -112,6 +114,7 @@ def me(request: Request):
         "user": user.to_dict() if user else None,
         "login": {
             "enabled": s.accounts_enabled,
+            "google": s.accounts_enabled and s.google,
             "wechat_mp": s.accounts_enabled and s.wechat_mp,
             "wechat_open": s.accounts_enabled and s.wechat_open,
             "dev": s.accounts_enabled and s.dev_login,
@@ -137,7 +140,7 @@ def wechat_login(request: Request):
     redirect_uri = f"{_public_base(request)}/auth/wechat/callback"
     resp = RedirectResponse(wechat.authorize_url(mode, appid, redirect_uri, state), status_code=302)
     _set_cookie(resp, request, OAUTH_COOKIE,
-                tokens.sign({"state": state, "mode": mode}, s.secret, tokens.OAUTH, OAUTH_TTL), OAUTH_TTL)
+                tokens.sign({"p": "wechat", "state": state, "mode": mode}, s.secret, tokens.OAUTH, OAUTH_TTL), OAUTH_TTL)
     return resp
 
 
@@ -150,8 +153,8 @@ def wechat_callback(request: Request, code: str = "", state: str = ""):
     s = S()
     if not s.accounts_enabled:
         return _back(request, login_error="not_configured")
-    saved = tokens.verify(request.cookies.get(OAUTH_COOKIE), s.secret, tokens.OAUTH)
-    if not saved or not state or not secrets.compare_digest(str(saved.get("state", "")), state):
+    saved = _saved_oauth(request, "wechat", state)
+    if not saved:
         log.warning("wechat callback: state mismatch or expired")
         return _clear_oauth(_back(request, login_error="state"), request)
     if not code:  # 用户拒绝授权时没有 code
@@ -172,6 +175,68 @@ def wechat_callback(request: Request, code: str = "", state: str = ""):
     username = username_for("wechat", subject)
     nickname = (str(info.get("nickname") or "微信用户")).strip()[:32]
     user = get_store(s).upsert_user(username, nickname, wechat.safe_avatar(info.get("headimgurl", "")), "wechat")
+    log.info("login ok: %s", user.username)
+    resp = _back(request, login="ok")
+    _login(resp, request, user.username)
+    return _clear_oauth(resp, request)
+
+
+def _saved_oauth(request: Request, provider: str, state: str) -> dict | None:
+    """取出发起登录时存的 OAuth 信息：签名有效、没过期、是同一种登录方式、state 一致。"""
+    saved = tokens.verify(request.cookies.get(OAUTH_COOKIE), S().secret, tokens.OAUTH)
+    if not saved or saved.get("p") != provider or not state:
+        return None
+    return saved if secrets.compare_digest(str(saved.get("state", "")), state) else None
+
+
+# 应用内嵌浏览器（微信、LinkedIn、Facebook 等的内置浏览器）：Google 禁止在里面登录
+_IN_APP = re.compile(r"micromessenger|fban|fbav|instagram|linkedinapp|line/|weibo|dingtalk", re.I)
+
+
+@router.get("/auth/google/login")
+def google_login(request: Request):
+    s = S()
+    if not (s.accounts_enabled and s.google):
+        return _back(request, login_error="not_configured")
+    if _IN_APP.search(request.headers.get("user-agent", "")):
+        return _back(request, login_error="open_in_browser")
+    state, nonce = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+    verifier, challenge = google_oauth.pkce_pair()
+    redirect_uri = f"{_public_base(request)}/auth/google/callback"
+    resp = RedirectResponse(google_oauth.authorize_url(s.google_client_id, redirect_uri, state, nonce, challenge),
+                            status_code=302)
+    _set_cookie(resp, request, OAUTH_COOKIE, tokens.sign(
+        {"p": "google", "state": state, "nonce": nonce, "cv": verifier}, s.secret, tokens.OAUTH, OAUTH_TTL), OAUTH_TTL)
+    return resp
+
+
+def _http_post(url: str, data: dict) -> dict:  # 测试里替换
+    return google_oauth._http_post(url, data)
+
+
+@router.get("/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = "", error: str = ""):
+    s = S()
+    if not (s.accounts_enabled and s.google):
+        return _back(request, login_error="not_configured")
+    saved = _saved_oauth(request, "google", state)
+    if not saved:
+        log.warning("google callback: state mismatch or expired")
+        return _clear_oauth(_back(request, login_error="state"), request)
+    if error or not code:   # 用户在 Google 页面点了取消：error=access_denied
+        return _clear_oauth(_back(request, login_error="denied"), request)
+    redirect_uri = f"{_public_base(request)}/auth/google/callback"
+    try:
+        tok = google_oauth.exchange_code(s.google_client_id, s.google_client_secret, code, redirect_uri,
+                                         str(saved.get("cv", "")), http_post=_http_post)
+        claims = google_oauth.parse_id_token(tok["id_token"], s.google_client_id, str(saved.get("nonce", "")))
+    except (google_oauth.GoogleError, KeyError, OSError, ValueError) as e:
+        log.warning("google login failed: %s", e)
+        return _clear_oauth(_back(request, login_error="google"), request)
+
+    username = username_for("google", str(claims["sub"]))
+    nickname = str(claims.get("name") or claims.get("given_name") or "Google 用户").strip()[:32]
+    user = get_store(s).upsert_user(username, nickname, google_oauth.safe_picture(claims.get("picture", "")), "google")
     log.info("login ok: %s", user.username)
     resp = _back(request, login="ok")
     _login(resp, request, user.username)

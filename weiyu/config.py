@@ -49,7 +49,10 @@ class Settings:
     secret: str = os.environ.get("WEIYU_SECRET", "")
     # 网站的公开地址（如 https://weiyu-xxx.run.app），用来拼微信登录的回调地址；不设置则按请求推断
     public_url: str = os.environ.get("WEIYU_PUBLIC_URL", "").rstrip("/")
-    # 微信服务号（或接口测试号）：在微信里打开网页时的网页授权登录
+    # Google 登录（OAuth 客户端类型选“Web 应用”）
+    google_client_id: str = os.environ.get("WEIYU_GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = os.environ.get("WEIYU_GOOGLE_CLIENT_SECRET", "")
+    # 微信服务号（或接口测试号）：在微信里打开网页时的网页授权登录（暂未启用，拿到服务号后再配）
     wechat_appid: str = os.environ.get("WEIYU_WECHAT_APPID", "")
     wechat_secret: str = os.environ.get("WEIYU_WECHAT_SECRET", "")
     # 微信开放平台“网站应用”：微信以外的浏览器里扫码登录（可选）
@@ -65,6 +68,10 @@ class Settings:
     session_days: int = _int("WEIYU_SESSION_DAYS", 30)
 
     @property
+    def google(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret)
+
+    @property
     def wechat_mp(self) -> bool:
         return bool(self.wechat_appid and self.wechat_secret)
 
@@ -75,7 +82,7 @@ class Settings:
     @property
     def accounts_enabled(self) -> bool:
         """登录和训练记录是否可用：要有签名密钥，并且至少有一种登录方式。"""
-        return bool(self.secret) and (self.wechat_mp or self.wechat_open or self.dev_login)
+        return bool(self.secret) and (self.google or self.wechat_mp or self.wechat_open or self.dev_login)
 
 
 settings = Settings()

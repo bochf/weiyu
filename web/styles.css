@@ -381,6 +381,17 @@ button.account-btn { padding: 0 14px; }
 .save-done a { color: var(--mint-deep); font-weight: 600; }
 .tick { color: var(--mint-deep); font-weight: 800; margin-right: 4px; }
 
+/* Google 登录按钮：按 Google 登录品牌规范用白底、描边和原色 G 标志 */
+.btn-google {
+  background: #fff; color: #1f1f1f; border: 1px solid #747775; font-weight: 600;
+  font-family: "Roboto", var(--font);
+}
+.btn-google .g-logo { width: 20px; height: 20px; flex: none; }
+.btn-google span { white-space: nowrap; }
+.save-actions.stack { flex-direction: column; flex-basis: 100%; }
+.btn-google:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.save-hint { margin-top: 6px !important; font-size: 13px !important; color: #8a5a00 !important; background: #fff6e0; padding: 6px 8px; border-radius: 8px; }
+
 /* 训练记录 */
 .me { display: flex; align-items: center; gap: 12px; }
 .me-text { min-width: 0; }

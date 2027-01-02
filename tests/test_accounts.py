@@ -14,12 +14,15 @@ from weiyu.store import SQLiteStore, set_store, username_for
 WECHAT_UA = "Mozilla/5.0 (iPhone) AppleWebKit Mobile MicroMessenger/8.0.50"
 SAFARI_UA = "Mozilla/5.0 (iPhone) AppleWebKit Mobile Safari/604.1"
 H = {"X-Weiyu": "1"}
+GOOGLE_CID = "cid-123.apps.googleusercontent.com"
+CHROME_UA = "Mozilla/5.0 (iPhone) AppleWebKit Mobile CriOS/120 Safari/604.1"
 
 
 @pytest.fixture()
 def env(monkeypatch, tmp_path):
     """开启登录（模拟登录 + 服务号配置），存储换成临时 SQLite。"""
     s = dataclasses.replace(accounts.settings, secret="test-secret", dev_login=True,
+                            google_client_id=GOOGLE_CID, google_client_secret="gs",
                             wechat_appid="wxA", wechat_secret="sA",
                             wechat_open_appid="", wechat_open_secret="",
                             public_url="https://weiyu.example", wechat_verify="")
@@ -321,3 +324,140 @@ def test_analyze_issues_record_token(env):
     dev_login(c)
     assert c.get("/api/history").json()["total"] == 0
     assert c.post("/api/history", json={"record_token": r["record_token"]}, headers=H).status_code == 200
+
+
+# ---------- Google 登录（模拟 Google token 接口） ----------
+
+def _b64(d: dict) -> str:
+    import base64
+    import json
+    return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+
+
+def google_start(c: TestClient, ua=CHROME_UA):
+    r = c.get("/auth/google/login", headers={"User-Agent": ua}, follow_redirects=False)
+    assert r.status_code == 302
+    return r.headers["location"]
+
+
+def fake_google(monkeypatch, c: TestClient, token_resp=None, **claim_overrides):
+    """让 token 接口返回一个 ID 令牌；默认声明都正确，可以逐项改坏。"""
+    saved = tokens.verify(c.cookies.get(accounts.OAUTH_COOKIE), accounts.settings.secret, tokens.OAUTH)
+    claims = {"iss": "https://accounts.google.com", "aud": GOOGLE_CID, "sub": "109876543210",
+              "name": "林丹迷", "picture": "https://lh3.googleusercontent.com/a/abc=s96-c",
+              "exp": int(time.time()) + 3600, "iat": int(time.time()), "nonce": saved["nonce"] if saved else ""}
+    claims.update(claim_overrides)
+    claims = {k: v for k, v in claims.items() if v is not None}
+    posts = []
+
+    def http_post(url, data):
+        posts.append((url, dict(data)))
+        assert url == "https://oauth2.googleapis.com/token"
+        return token_resp or {"access_token": "GOOGLE-ACCESS-XYZ", "expires_in": 3599, "token_type": "Bearer",
+                              "id_token": f"{_b64({'alg': 'RS256'})}.{_b64(claims)}.c2ln"}
+
+    monkeypatch.setattr(accounts, "_http_post", http_post)
+    return posts, saved
+
+
+def test_google_login_redirect_uses_pkce_and_minimal_scope(env):
+    import base64
+    import hashlib
+
+    c = client(env)
+    q = parse_qs(urlsplit(google_start(c)).query)
+    assert q["client_id"] == [GOOGLE_CID] and q["response_type"] == ["code"]
+    assert q["scope"] == ["openid profile"]                      # 不要邮箱
+    assert q["redirect_uri"] == ["https://weiyu.example/auth/google/callback"]
+    saved = tokens.verify(c.cookies.get(accounts.OAUTH_COOKIE), accounts.settings.secret, tokens.OAUTH)
+    assert saved["p"] == "google" and q["state"] == [saved["state"]] and q["nonce"] == [saved["nonce"]]
+    expected = base64.urlsafe_b64encode(hashlib.sha256(saved["cv"].encode()).digest()).rstrip(b"=").decode()
+    assert q["code_challenge"] == [expected] and q["code_challenge_method"] == ["S256"]
+
+
+@pytest.mark.parametrize("ua", [WECHAT_UA, "Mozilla/5.0 (iPhone) Mobile [LinkedInApp]"])
+def test_google_login_refused_in_app_browsers(env, ua):
+    c = client(env)
+    assert google_start(c, ua=ua) == "/?login_error=open_in_browser"
+    assert c.cookies.get(accounts.OAUTH_COOKIE) is None
+
+
+def test_google_callback_success_stores_minimal_user(env, monkeypatch):
+    c = client(env)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    posts, saved = fake_google(monkeypatch, c)
+    r = c.get(f"/auth/google/callback?code=GCODE&state={state}", follow_redirects=False)
+    assert r.headers["location"] == "/?login=ok"
+    me = c.get("/api/me").json()
+    assert me["login"]["google"] is True
+    user = me["user"]
+    assert user["username"] == username_for("google", "109876543210")
+    assert (user["nickname"], user["source"]) == ("林丹迷", "google")
+    assert user["avatar"] == "https://lh3.googleusercontent.com/a/abc=s96-c"
+    sent = posts[0][1]
+    assert sent["code"] == "GCODE" and sent["code_verifier"] == saved["cv"] and sent["client_secret"] == "gs"
+    assert sent["redirect_uri"] == "https://weiyu.example/auth/google/callback"
+    import sqlite3
+
+    with sqlite3.connect(env["db"]) as db:
+        dump = "\n".join(db.iterdump())
+    assert "109876543210" not in dump and "GOOGLE-ACCESS-XYZ" not in dump and "林丹迷" in dump
+
+
+@pytest.mark.parametrize("bad, expected", [
+    ({"aud": "someone-else.apps.googleusercontent.com"}, "google"),
+    ({"iss": "https://evil.example"}, "google"),
+    ({"nonce": "replayed-nonce"}, "google"),
+    ({"exp": 1000}, "google"),
+    ({"sub": None}, "google"),
+])
+def test_google_callback_rejects_bad_id_token(env, monkeypatch, bad, expected):
+    c = client(env)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    fake_google(monkeypatch, c, **bad)
+    r = c.get(f"/auth/google/callback?code=C&state={state}", follow_redirects=False)
+    assert r.headers["location"] == f"/?login_error={expected}"
+    assert c.get("/api/me").json()["user"] is None
+
+
+def test_google_token_endpoint_error(env, monkeypatch):
+    c = client(env)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    fake_google(monkeypatch, c, token_resp={"error": "invalid_grant"})
+    r = c.get(f"/auth/google/callback?code=C&state={state}", follow_redirects=False)
+    assert r.headers["location"] == "/?login_error=google"
+
+
+@pytest.mark.parametrize("case", ["wrong_state", "no_cookie", "cancelled", "wechat_cookie"])
+def test_google_callback_rejects_bad_state_or_cancel(env, monkeypatch, case):
+    c = client(env)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    posts, _ = fake_google(monkeypatch, c)
+    url = f"/auth/google/callback?code=C&state={state}"
+    if case == "wrong_state":
+        url = "/auth/google/callback?code=C&state=someone-elses"
+    elif case == "no_cookie":
+        c.cookies.clear()
+    elif case == "cancelled":
+        url = f"/auth/google/callback?error=access_denied&state={state}"
+    else:   # 用微信登录发起时的 Cookie 来走 Google 回调
+        wx_state = parse_qs(urlsplit(start_login(c)).query)["state"][0]
+        url = f"/auth/google/callback?code=C&state={wx_state}"
+    r = c.get(url, follow_redirects=False)
+    assert r.headers["location"] == ("/?login_error=denied" if case == "cancelled" else "/?login_error=state")
+    assert c.get("/api/me").json()["user"] is None
+    assert posts == []          # 没有去 Google 换 token
+
+
+def test_google_relogin_keeps_records_and_updates_profile(env, monkeypatch):
+    c = client(env)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    fake_google(monkeypatch, c)
+    c.get(f"/auth/google/callback?code=C1&state={state}", follow_redirects=False)
+    c.post("/api/history", json={"record_token": token()}, headers=H)
+    state = parse_qs(urlsplit(google_start(c)).query)["state"][0]
+    fake_google(monkeypatch, c, name="新名字", picture=None)
+    c.get(f"/auth/google/callback?code=C2&state={state}", follow_redirects=False)
+    me = c.get("/api/me").json()["user"]
+    assert (me["nickname"], me["avatar"]) == ("新名字", "")
+    assert c.get("/api/history").json()["total"] == 1
